@@ -102,7 +102,6 @@ function OperatorLinks({ match: m, onDeleted }) {
   if (asking) {
     return (
       <div className="operate-links" role="group" aria-label={`Delete ${m.teams[0].name} v ${m.teams[1].name}`}>
-        <p><b>Delete {m.teams[0].name} v {m.teams[1].name}?</b> Its score, predictions and chat are deleted for everyone. This can't be undone.</p>
         {error && <p className="error" role="alert">{error}</p>}
         <button type="button" className="button danger" disabled={busy} onClick={remove}>Yes, delete</button>
         <button type="button" className="button ghost" disabled={busy} autoFocus onClick={() => { setAsking(false); setError(null); }}>Cancel</button>
