@@ -88,6 +88,13 @@ describe('ask the match', () => {
     expect(matchQuestion('how many sixes have been hit', state)).toContain(`${sixes} six`);
   });
 
+  it('tells a bowler\'s runs per over from an expensive over', () => {
+    const worst = bowlersOf(state).filter((b) => b.balls >= 6).sort((a, b) => b.runs / b.balls - a.runs / a.balls)[0];
+    expect(matchQuestion('Which bowler went for the most runs an over?', state)).toContain(worst.name);
+    expect(matchQuestion('who is the most expensive bowler', state)).toContain(worst.name);
+    expect(matchQuestion('what was the most expensive over', state)).toMatch(/^Over \d+ of/);
+  });
+
   it('says so before the first ball', () => {
     expect(matchQuestion('who is the top scorer', newGame())).toMatch(/not started/);
   });
@@ -180,6 +187,17 @@ describe('llm client', () => {
     expect(await llm.json({ system: '', user: '' })).toEqual({ x: 1 });
     await llm.json({ system: '', user: '', background: true });
     expect(fetchImpl.mock.calls.filter(([u]) => u.startsWith('http://a'))).toHaveLength(1);
+  });
+
+  it('keeps background work away from the fast provider that fans rely on', () => {
+    const llm = new Llm({ providers: [provider('a'), provider('a'), provider('b')] });
+    expect(llm.order(false).map((p) => p.name)).toEqual(['a', 'a', 'b']);
+    expect(llm.order(true).map((p) => p.name)).toEqual(['b']);
+    llm.providers[0].coolUntil = Date.now() + 5000;
+    llm.providers[2].coolUntil = Date.now() + 5000;
+    expect(llm.order(false)[0]).toBe(llm.providers[1]);
+    expect(llm.order(true)).toEqual([]);
+    expect(new Llm({ providers: [provider('a')] }).order(true)).toHaveLength(1);
   });
 
   it('drops JSON mode for a model that does not support it', async () => {

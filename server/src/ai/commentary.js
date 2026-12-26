@@ -60,6 +60,7 @@ export function builtInLine(ball) {
 
 const SYSTEM = `You are a lively cricket commentator. For each ball below, write exactly one line of commentary, at most 22 words.
 Rules:
+- Sound like live television: react to what happened, with energy for boundaries and wickets. Do not just read the data back, and give the score only when a wicket falls.
 - Use only what the ball data says. Do not mention any other number, player, record, milestone, crowd size, speed or shot distance.
 - Write numbers exactly as given, as digits.
 - Do not repeat the ball number or "seq".
@@ -72,7 +73,7 @@ Reply with JSON only: {"lines":[{"seq":<seq>,"text":"<line>"}]}`;
  * rate-limited model means later commentary, not more requests.
  */
 export class CommentaryQueue {
-  constructor({ llm, save, intervalMs = 5000, maxBatch = 8, useLlm = () => true }) {
+  constructor({ llm, save, intervalMs = 10_000, maxBatch = 12, useLlm = () => true }) {
     this.llm = llm;
     this.save = save; // (ball, { text, source })
     this.intervalMs = intervalMs;

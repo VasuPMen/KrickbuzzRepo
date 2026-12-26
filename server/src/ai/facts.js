@@ -57,7 +57,12 @@ export function boundaryCounts(state) {
   };
 }
 
-export function buildFacts(state) {
+/** Bowlers and batters who have done enough for a rate to mean something. */
+export const byEconomy = (bowlers) => bowlers.filter((b) => b.balls >= 6).sort((a, b) => economy(a.runs, a.balls) - economy(b.runs, b.balls));
+export const byStrikeRate = (batters) => batters.filter((b) => b.balls >= 10).sort((a, b) => strikeRate(b.runs, b.balls) - strikeRate(a.runs, a.balls));
+
+/** `overs: false` leaves out the ball-by-ball overs, which are half of the text. */
+export function buildFacts(state, { overs = true } = {}) {
   const facts = [];
   const add = (text) => facts.push({ id: `F${facts.length + 1}`, text });
 
@@ -81,6 +86,14 @@ export function buildFacts(state) {
     add(`Top scorer for ${best.team}: ${best.name}, ${plural(best.runs, 'run')} off ${plural(best.balls, 'ball')}.`);
   }
   if (bowlers[0]) add(`Best bowler of the match: ${describe.bowler(bowlers[0])}`);
+
+  const economical = byEconomy(bowlers);
+  if (economical.length) {
+    add(`Best economy (at least 6 balls): ${describe.bowler(economical[0])}`);
+    add(`Most expensive bowler, by runs per over (at least 6 balls): ${describe.bowler(economical.at(-1))}`);
+  }
+  const [quickest] = byStrikeRate(batters);
+  if (quickest) add(`Best strike rate (at least 10 balls): ${describe.batter(quickest)}`);
 
   if (!inn.complete) {
     const at = inn.batting.filter((b) => b.status === 'batting').map((b) => `${b.name} (${b.runs} off ${b.balls})`);
@@ -111,6 +124,6 @@ export function buildFacts(state) {
   }
   for (const b of batters) add(describe.batter(b));
   for (const b of bowlers) add(describe.bowler(b));
-  for (const i of state.innings) for (const o of i.overs) add(describe.over(state, i, o));
+  if (overs) for (const i of state.innings) for (const o of i.overs) add(describe.over(state, i, o));
   return facts;
 }

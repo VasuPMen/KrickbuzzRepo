@@ -1,29 +1,30 @@
 /**
- * Any OpenAI-compatible chat endpoint, tried in order. Keys come from the environment;
- * with none set, `available` is false and every feature uses its built-in fallback.
+ * Any OpenAI-compatible chat endpoint. Keys come from the environment; with none set,
+ * `available` is false and every feature uses its built-in fallback.
+ *
+ * Free tiers are small (Groq: about 100 requests a day per model), and commentary alone could
+ * empty one in minutes. So there are two queues for the same models: a waiting fan (questions,
+ * moderation) gets the fastest provider first, and background work (commentary, summaries)
+ * starts from the other end and leaves the fast one alone if there is any alternative.
  */
 const env = process.env;
 
 function providersFromEnv() {
+  // A *_MODEL setting may list several models, separated by commas: each has its own limits.
+  const entries = (name, key, url, models, extra = {}) => (key
+    ? models.split(',').map((m) => m.trim()).filter(Boolean).map((model) => ({ name, url, key, model, extra }))
+    : []);
   return [
-    env.GROQ_API_KEY && {
-      name: 'groq', url: 'https://api.groq.com/openai/v1', key: env.GROQ_API_KEY,
-      model: env.GROQ_MODEL || 'openai/gpt-oss-20b', extra: { reasoning_effort: 'low' },
-    },
-    env.GEMINI_API_KEY && {
-      name: 'gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai', key: env.GEMINI_API_KEY,
-      model: env.GEMINI_MODEL || 'gemini-3.5-flash-lite', extra: { reasoning_effort: 'low' },
-    },
-    env.OPENROUTER_API_KEY && {
-      name: 'openrouter', url: 'https://openrouter.ai/api/v1', key: env.OPENROUTER_API_KEY,
-      model: env.OPENROUTER_MODEL || 'openai/gpt-oss-20b', extra: {},
-    },
+    ...entries('groq', env.GROQ_API_KEY, 'https://api.groq.com/openai/v1',
+      env.GROQ_MODEL || 'openai/gpt-oss-20b,openai/gpt-oss-120b,qwen/qwen3.8-27b', { reasoning_effort: 'low' }),
+    ...entries('gemini', env.GEMINI_API_KEY, 'https://generativelanguage.googleapis.com/v1beta/openai',
+      env.GEMINI_MODEL || 'gemini-3.5-flash-lite,gemini-3.1-flash-lite', { reasoning_effort: 'low' }),
+    ...entries('openrouter', env.OPENROUTER_API_KEY, 'https://openrouter.ai/api/v1',
+      env.OPENROUTER_MODEL || 'openai/gpt-oss-20b'),
     // Anything else that speaks the same protocol: Ollama, LM Studio, vLLM, a gateway...
-    env.LLM_BASE_URL && {
-      name: 'custom', url: env.LLM_BASE_URL.replace(/\/$/, ''), key: env.LLM_API_KEY || 'none',
-      model: env.LLM_MODEL || 'default', extra: {},
-    },
-  ].filter(Boolean);
+    ...entries('custom', env.LLM_BASE_URL && (env.LLM_API_KEY || 'none'), (env.LLM_BASE_URL || '').replace(/\/$/, ''),
+      env.LLM_MODEL || 'default'),
+  ];
 }
 
 export class Llm {
@@ -36,15 +37,24 @@ export class Llm {
     return this.providers.length > 0;
   }
 
+  /** The order to try models in, for a fan who is waiting or for background work. */
+  order(background) {
+    const ready = (p) => p.coolUntil <= Date.now();
+    if (!background) {
+      // Rate-limited models go last instead of being dropped: a late answer beats none.
+      return [...this.providers.filter(ready), ...this.providers.filter((p) => !ready(p))];
+    }
+    const fastest = this.providers[0]?.name;
+    const others = this.providers.filter((p) => p.name !== fastest);
+    return (others.length ? others : this.providers).filter(ready);
+  }
+
   /**
-   * Ask for a JSON object. Resolves to it, or to null if no provider gave a usable one in time.
-   * `background` calls (commentary) respect a provider's rate-limit cool-down; a waiting fan's
-   * question or chat message still gets a try.
+   * Ask for a JSON object. Resolves to it, or to null if no model gave a usable one in time.
    */
   async json({ system, user, maxTokens = 800, timeoutMs = 6000, background = false }) {
     const deadline = Date.now() + timeoutMs;
-    for (const provider of this.providers) {
-      if (background && provider.coolUntil > Date.now()) continue;
+    for (const provider of this.order(background)) {
       const left = deadline - Date.now();
       if (left < 200) break;
       try {
@@ -80,7 +90,7 @@ export class Llm {
     if (!res.ok) {
       if (res.status === 429 || res.status >= 500) {
         const wait = Number(res.headers.get('retry-after')) || 30;
-        provider.coolUntil = Date.now() + Math.min(wait, 600) * 1000;
+        provider.coolUntil = Date.now() + Math.min(wait, 3600) * 1000;
       }
       throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
     }

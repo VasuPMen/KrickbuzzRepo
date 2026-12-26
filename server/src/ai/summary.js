@@ -31,12 +31,12 @@ export async function summariseInnings(state, inn, llm) {
   if (!llm.available) return { ...fallback, source: 'built-in' };
 
   // The first innings must not leak into the second innings' highlights.
-  const facts = buildFacts({ ...state, innings: [inn], complete: false, lastBall: null })
+  const facts = buildFacts({ ...state, innings: [inn], complete: false, lastBall: null }, { overs: false })
     .filter((f) => !f.text.startsWith('The match is in progress'));
   if (state.complete) facts.push({ id: `F${facts.length + 10}`, text: `Result: ${state.result.text}.` });
 
   const reply = await llm.json({
-    system: SYSTEM, user: facts.map((f) => `${f.id}: ${f.text}`).join('\n'), maxTokens: 1000, timeoutMs: 12000,
+    system: SYSTEM, user: facts.map((f) => `${f.id}: ${f.text}`).join('\n'), maxTokens: 1000, timeoutMs: 15000, background: true,
   });
   const grounded = (item) => {
     const text = cleanLine(item?.text, 260);

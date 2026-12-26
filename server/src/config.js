@@ -40,7 +40,7 @@ export const config = {
   oversPerInnings: num('OVERS_PER_INNINGS', 20),
   leaseMs: num('LEASE_MS', 6000),
   ai: {
-    commentaryIntervalMs: num('AI_COMMENTARY_INTERVAL_MS', 5000),
+    commentaryIntervalMs: num('AI_COMMENTARY_INTERVAL_MS', 10_000),
     // With nobody watching, use the built-in lines instead of spending LLM quota overnight.
     saveQuotaWhenIdle: process.env.AI_SAVE_QUOTA_WHEN_IDLE !== 'false',
   },

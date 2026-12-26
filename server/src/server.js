@@ -80,7 +80,7 @@ export async function startServer({ port = config.port, llm = new Llm() } = {}) 
   await simulator.start();
 
   const actualPort = http.address().port;
-  console.log(`[server] http://localhost:${actualPort} (AI: ${llm.available ? llm.providers.map((p) => p.name).join(', ') : 'no key set, using built-in fallbacks'})`);
+  console.log(`[server] http://localhost:${actualPort} (AI: ${llm.available ? llm.providers.map((p) => p.model).join(', ') : 'no key set, using built-in fallbacks'})`);
 
   return {
     port: actualPort,

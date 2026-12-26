@@ -62,7 +62,9 @@ Commentary goes through the same check, with only that ball's data as its facts.
 
 What the check does not catch: a sentence that uses cited names and numbers but swaps them round. Answers cite few facts, which makes this unlikely, not impossible.
 
-Commentary runs in a queue beside the live feed. Balls that arrive while a request is in flight share the next one, so a slow or rate-limited model gives later commentary, not a slower match. If the model fails, a built-in line is used and is not labelled as AI.
+Free AI tiers are small, so the models are shared out: a waiting fan gets the fastest provider first, and commentary and summaries use another one. A model that reports its limit is skipped until it recovers.
+
+Commentary runs in a queue beside the live feed, with one request about every 10 seconds, and only while someone is watching. Balls that arrive while a request is in flight share the next one, so a slow or rate-limited model gives later commentary, not a slower match. If the model fails, a built-in line is used and is not labelled as AI.
 
 ## Predictions
 

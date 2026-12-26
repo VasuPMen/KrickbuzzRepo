@@ -20,12 +20,12 @@ Optional settings go in `.env` (copy `.env.example`):
 
 | Setting | What it does |
 | --- | --- |
-| `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | Turns on the LLM. Several can be set; they are tried in that order. |
+| `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | Turns on the LLM. Set both Groq and Gemini if you can: fans' questions and moderation use Groq, commentary uses Gemini. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Creates the admin account at startup. |
 | `MONGODB_URI`, `JWT_SECRET` | Required in production. |
 | `REDIS_URL` | Required only for more than one instance. |
 
-Without an LLM key everything still works: commentary uses built-in lines, "Ask the match" answers common questions from the scorecard, and chat uses the local abuse filter. The interface labels a line "AI" only when a model wrote it.
+Without an LLM key everything still works: commentary uses built-in lines, "Ask the match" answers common questions from the scorecard, and chat uses the local abuse filter. The interface labels a line "AI" only when a model wrote it. The same fallbacks take over when a free tier's daily limit runs out.
 
 ## What is built
 
