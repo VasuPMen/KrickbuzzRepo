@@ -3,8 +3,11 @@ import { Link } from 'react-router-dom';
 import { api, storage } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useTitle } from '../lib/hooks.js';
+import { startTime } from '../lib/when.js';
 
-const STATUS = { live: 'Live', upcoming: 'Upcoming', completed: 'Finished', paused: 'Paused' };
+const STATUS = { live: 'Live', paused: 'Paused' }; // the group heading says the rest
+
+const GROUPS = [['Live', ['live', 'paused']], ['Upcoming', ['upcoming']], ['Finished', ['completed']]];
 
 export function HomePage() {
   useTitle('Krikbuzz Live');
@@ -43,12 +46,21 @@ export function HomePage() {
           <p>{operator ? 'Create a match and add the players. Fans will see it here straight away.' : 'Matches appear here as soon as they are set up. Check back soon.'}</p>
         </div>
       )}
-      <ul>{matches?.map((m) => (
-        <li key={m.id}>
-          <MatchCard match={m} to={operator ? `/operate/${m.id}` : `/match/${m.id}`} />
-          {operator && <Link className="operate-link" to={`/operate/${m.id}`}>{m.status === 'completed' ? 'Manage match' : 'Score this match'}</Link>}
-        </li>
-      ))}</ul>
+      {GROUPS.map(([title, statuses]) => {
+        const rows = (matches || []).filter((m) => statuses.includes(m.status));
+        return rows.length > 0 && (
+          <section key={title} aria-labelledby={`group-${title}`}>
+            <h2 id={`group-${title}`}>{title}</h2>
+            <ul>{rows.map((m) => (
+              <li key={m.id}>
+                <MatchCard match={m} to={operator ? `/operate/${m.id}` : `/match/${m.id}`} />
+                {operator && <Link className="operate-link" to={`/operate/${m.id}`}>{{ completed: 'Manage match', upcoming: 'Toss and start' }[m.status] || 'Score this match'}</Link>}
+                {operator && m.status === 'upcoming' && <Link className="operate-link" to={`/operate/${m.id}/edit`}>Edit</Link>}
+              </li>
+            ))}</ul>
+          </section>
+        );
+      })}
     </main>
   );
 }
@@ -56,11 +68,12 @@ export function HomePage() {
 function MatchCard({ match: m, to }) {
   const scoreFor = (teamId) => m.innings.find((i) => i.battingTeam === teamId);
   let line = m.venue;
+  if (m.status === 'upcoming' && m.startsAt) line = `Starts ${startTime(m.startsAt)}, ${m.venue}`;
   if (m.result) line = m.result;
   else if (m.score?.target) line = `${m.teams.find((t) => t.id === m.score.battingTeam).name} need ${m.score.runsNeeded} from ${m.score.ballsLeft} balls`;
   return (
     <Link to={to} className={`match-card ${m.status}`}>
-      <span className="state">{STATUS[m.status]}{m.status === 'live' && m.viewers > 0 && ` · ${m.viewers.toLocaleString('en-IN')} watching`}</span>
+      {STATUS[m.status] && <span className="state">{STATUS[m.status]}{m.status === 'live' && m.viewers > 0 && ` · ${m.viewers.toLocaleString('en-IN')} watching`}</span>}
       {m.teams.map((t) => {
         const s = scoreFor(t.id);
         return (

@@ -77,6 +77,24 @@ describe('a hand-scored match', () => {
     expect((await api.get('/api/matches')).body.matches.find((m) => m.id === id).score.runs).toBe(4);
   });
 
+  it('announces upcoming matches, soonest first, and lets the time move until the toss', async () => {
+    const inHours = (h) => new Date(Date.now() + h * 3600_000).toISOString();
+    const post = (startsAt) => api.post('/api/matches', { ...details, startsAt }, admin);
+    const [late, soon] = [inHours(48), inHours(24)];
+    const later = (await post(late)).body.match;
+    const sooner = (await post(soon)).body.match;
+    expect(later).toMatchObject({ status: 'upcoming', startsAt: late });
+    for (const wrong of ['tomorrow', 5, inHours(-2), inHours(24 * 365 * 3)]) expect((await post(wrong)).status, String(wrong)).toBe(400);
+    const upcoming = async () => (await api.get('/api/matches')).body.matches.filter((m) => m.status === 'upcoming').map((m) => m.id);
+    let ids = await upcoming();
+    expect(ids.slice(0, 2)).toEqual([sooner.id, later.id]); // before any without a time
+    await fetchPut(later.id, { ...details, startsAt: inHours(1) });
+    ids = await upcoming();
+    expect(ids.slice(0, 2)).toEqual([later.id, sooner.id]);
+    expect((await fetchPut(sooner.id, details)).body.match.startsAt).toBeNull();
+    expect((await start(later.id)).body.match.status).toBe('live');
+  });
+
   it('scores a double tap once', async () => {
     const { id } = await create();
     await start(id);

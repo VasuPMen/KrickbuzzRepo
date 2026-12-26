@@ -3,8 +3,9 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AdminOnly } from '../components/AdminOnly.jsx';
 import { api } from '../lib/api.js';
 import { useTitle } from '../lib/hooks.js';
+import { fromInput, toInput } from '../lib/when.js';
 
-const EMPTY = { venue: '', overs: '20', teams: [{ name: '', short: '', players: '' }, { name: '', short: '', players: '' }] };
+const EMPTY = { venue: '', overs: '20', starts: '', teams: [{ name: '', short: '', players: '' }, { name: '', short: '', players: '' }] };
 const namesIn = (text) => text.split(/[\n,]/).map((n) => n.trim()).filter(Boolean);
 
 /** Create a match, or correct its details before it starts. */
@@ -25,6 +26,7 @@ function MatchForm() {
     api(`/matches/${id}`).then(({ match }) => setForm({
       venue: match.venue,
       overs: String(match.oversPerInnings),
+      starts: toInput(match.startsAt),
       teams: match.teams.map((t) => ({ name: t.name, short: t.short, players: t.players.map((p) => p.name).join('\n') })),
     })).catch((err) => setError(err.message));
   }, [id]);
@@ -40,6 +42,7 @@ function MatchForm() {
         body: {
           venue: form.venue,
           oversPerInnings: Number(form.overs),
+          startsAt: fromInput(form.starts),
           teams: form.teams.map((t) => ({ name: t.name, short: t.short, players: namesIn(t.players) })),
         },
       });
@@ -84,6 +87,11 @@ function MatchForm() {
             <div>
               <label htmlFor="overs">Overs for each team</label>
               <input id="overs" type="number" inputMode="numeric" min={1} max={50} required value={form.overs} onChange={(e) => setForm({ ...form, overs: e.target.value })} />
+            </div>
+            <div>
+              <label htmlFor="starts">Start date and time</label>
+              <input id="starts" type="datetime-local" value={form.starts} min={id ? undefined : toInput(new Date())} aria-describedby="starts-help" onChange={(e) => setForm({ ...form, starts: e.target.value })} />
+              <small id="starts-help">For an upcoming match. Leave it empty if it is starting now or not decided.</small>
             </div>
           </div>
           {error && <p className="error" role="alert">{error}</p>}

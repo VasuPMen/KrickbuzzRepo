@@ -48,7 +48,7 @@ How it works, and the reasoning behind it, is in [docs/ARCHITECTURE.md](docs/ARC
 
 Fans see only matches an operator creates, and only what the operator enters. Log in with the admin account, then:
 
-1. **Create match**: two teams, 2 to 11 players each, venue and overs.
+1. **Create match**: two teams, 2 to 11 players each, venue and overs. Add a start date and time to announce an upcoming match; it stays under Upcoming until you enter the toss.
 2. **Toss**, then **Start match**.
 3. Choose the two batters and the bowler, and tap the runs for each ball. Wides, no-balls, byes, leg-byes and wickets have their own buttons. Totals, overs, rates and player figures are worked out from the balls.
 4. **Undo last ball** corrects a mistake on every fan's screen, and scores that over's predictions again.

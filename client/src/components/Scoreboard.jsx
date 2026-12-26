@@ -1,5 +1,6 @@
 import { forwardRef } from 'react';
 import { currentInnings, formatOvers, scoreOf } from '@krikbuzz/shared';
+import { startTime } from '../lib/when.js';
 import { BallMark } from './BallMark.jsx';
 
 /** Digits on hanging plates. A changed digit gets a new key, so only that plate turns over. */
@@ -33,7 +34,7 @@ export const Scoreboard = forwardRef(function Scoreboard({ match, game, connecti
       {inn ? <Innings game={game} inn={inn} abandoned={match.abandoned} /> : (
         <div className="board-empty">
           <h1>{match.title}</h1>
-          <p>{match.toss ? `${match.toss}. ` : ''}{live ? 'The first ball is on its way.' : match.abandoned ? 'Match abandoned, no result.' : 'This match has not started yet.'}</p>
+          <p>{match.toss ? `${match.toss}. ` : ''}{live ? 'The first ball is on its way.' : match.abandoned ? 'Match abandoned, no result.' : match.startsAt ? `Starts ${startTime(match.startsAt)}.` : 'This match has not started yet.'}</p>
         </div>
       )}
       {children}

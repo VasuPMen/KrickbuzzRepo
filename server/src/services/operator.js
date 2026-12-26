@@ -32,8 +32,22 @@ export function shortName(name) {
   return short.slice(0, 4).toUpperCase();
 }
 
+/** An ISO time, or nothing if the start is not decided yet. */
+function readStart(value) {
+  if (value === undefined || value === null || value === '') return null;
+  const at = new Date(typeof value === 'string' ? value : NaN);
+  if (Number.isNaN(at.getTime())) bad('BAD_START', 'Enter a real date and time for the start.');
+  if (at.getTime() > Date.now() + 2 * 365 * 24 * 60 * 60 * 1000) bad('BAD_START', 'The start must be within the next two years.');
+  return at;
+}
+
+/** A match already on the list may keep a start that has slipped by. */
+function assertAhead(startsAt, before = null) {
+  if (startsAt && startsAt.getTime() < Date.now() - 60_000 && startsAt.getTime() !== before?.getTime()) bad('BAD_START', 'That start time has already passed.');
+}
+
 /** Check what the operator typed and turn it into what a match stores. */
-export function readDetails({ teams, venue, oversPerInnings }) {
+export function readDetails({ teams, venue, oversPerInnings, startsAt }) {
   if (!Array.isArray(teams) || teams.length !== 2) bad('BAD_TEAMS', 'A match needs two teams.');
   const overs = Number(oversPerInnings);
   if (!Number.isInteger(overs) || overs < 1 || overs > 50) bad('BAD_OVERS', 'Overs must be from 1 to 50.');
@@ -53,6 +67,7 @@ export function readDetails({ teams, venue, oversPerInnings }) {
   return {
     title: `${a.name} v ${b.name}`,
     venue: readName(venue, 'the venue', 80),
+    startsAt: readStart(startsAt),
     oversPerInnings: overs,
     teams: [a.id, b.id],
     squads,
@@ -73,6 +88,7 @@ export class Operator {
 
   async create(body) {
     const details = readDetails(body);
+    assertAhead(details.startsAt);
     const slug = details.teams.join('-').toLowerCase().replace(/[^a-z0-9-]/g, '');
     const match = await Match.create({
       _id: `${slug}-${randomBytes(3).toString('hex')}`, ...details, manual: true, open: { game: 1, innings: 1, over: 0 },
@@ -130,6 +146,7 @@ export class Operator {
     const details = readDetails(body);
     return this.locked(matchId, async (match) => {
       this.assertNotStarted(match);
+      assertAhead(details.startsAt, match.startsAt);
       await Match.updateOne({ _id: matchId }, { $set: details });
       this.changed(matchId);
     });

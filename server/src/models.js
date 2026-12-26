@@ -26,6 +26,7 @@ export const Match = model('Match', new Schema({
   // --- scored by an operator instead of the simulator ---
   manual: { type: Boolean, default: false },
   squads: { type: Mixed, default: null }, // [{ id, name, short, players: [{ id, name }] }]
+  startsAt: { type: Date, default: null }, // when play is planned to begin; null if not announced
   toss: { type: Mixed, default: null }, // { winner, decision }
   battingFirst: { type: String, default: null },
   lineup: { type: Mixed, default: null }, // who the operator has chosen for the ball after `after`
