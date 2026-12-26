@@ -75,7 +75,7 @@ Commentary runs in a queue beside the live feed, with one request about every 10
 
 ## Security
 
-- Passwords are hashed with scrypt on a worker thread, so logins do not stall the feed.
+- Passwords are hashed with argon2id on a worker thread, one at a time, so a burst of logins does not stall the feed even on a small CPU. Older scrypt hashes still work and are replaced at the next login.
 - Tokens carry only a user id. The role is read from the database on every request, so removing an admin takes effect at once.
 - Login answers and timing are the same for unknown emails and wrong passwords.
 - Push subscriptions are accepted only for real browser push services, so our server cannot be aimed at private addresses.

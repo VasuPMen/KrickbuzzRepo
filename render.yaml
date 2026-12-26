@@ -15,8 +15,8 @@ services:
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION
-        value: "22"
-      # About 14 hours of play, so the looping match cannot fill a free 512 MB database.
+        value: "24"
+      # About 11 hours of play, so the looping match cannot fill a free 512 MB database.
       - key: HISTORY_BALLS
         value: "20000"
       - key: JWT_SECRET

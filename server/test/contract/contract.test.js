@@ -150,6 +150,10 @@ describe('websocket', () => {
 
   it('closes on an unknown match', async () => {
     const feed = api.feed('matchId=nope');
+    await feed.until((f) => f.messages.length > 0);
+    expect(feed.messages[0]).toMatchObject({ type: 'error', error: { code: 'MATCH_NOT_FOUND' } });
+    feed.close();
+    if (LIVE) return; // a hosting proxy may swallow the close code
     await feed.until((f) => f.closeCode !== null);
     expect(feed.closeCode).toBe(4404);
   });

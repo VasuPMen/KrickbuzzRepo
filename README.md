@@ -94,6 +94,6 @@ out of order:        0
 
 One Node process serves the API, the sockets and the built client.
 
-- **Render:** `render.yaml` is a Blueprint. Create a MongoDB Atlas database, then supply `MONGODB_URI`, the admin account and an LLM key. It uses the free plan, which sleeps after 15 minutes without incoming traffic: the first visitor then waits about a minute, and the match continues from its last stored ball. To keep it live, point an uptime monitor at `/api/health` every 5 minutes, or change `plan` to `starter`. Balls older than the newest 20,000 (about 14 hours) are removed to fit a free database; change `HISTORY_BALLS` to keep more.
+- **Render:** `render.yaml` is a Blueprint. Create a MongoDB Atlas database, then supply `MONGODB_URI`, the admin account and an LLM key. It uses the free plan, which sleeps after 15 minutes without incoming traffic: the first visitor then waits about a minute, and the match continues from its last stored ball. To keep it live, point an uptime monitor at `/api/health` every 5 minutes, or change `plan` to `starter`. Balls older than the newest 20,000 (about 11 hours) are removed to fit a free database; change `HISTORY_BALLS` to keep more.
 - **Docker:** `docker compose up --build` starts two instances with MongoDB and Redis on ports 4001 and 4002.
 - Serverless platforms are not suitable: the simulator and the sockets need a process that stays up.

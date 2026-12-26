@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { HttpError } from '../errors.js';
 import { requireAuth, signToken } from '../middleware/auth.js';
 import { User } from '../models.js';
-import { DUMMY_HASH, hashPassword, verifyPassword } from '../services/passwords.js';
+import { DUMMY_HASH, hashPassword, isOutdated, verifyPassword } from '../services/passwords.js';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DUPLICATE_KEY = 11000;
@@ -47,6 +47,7 @@ export function authRoutes({ limiter }) {
     const user = await User.findOne({ email: normalised }).select('+passwordHash');
     const ok = await verifyPassword(password, user?.passwordHash || DUMMY_HASH);
     if (!user || !ok) throw new HttpError(401, 'BAD_CREDENTIALS', 'That email and password do not match.');
+    if (isOutdated(user.passwordHash)) await User.updateOne({ _id: user._id }, { $set: { passwordHash: await hashPassword(password) } });
     res.json({ token: signToken(user), user: user.toPublic() });
   });
 
