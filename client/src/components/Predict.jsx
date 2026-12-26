@@ -39,11 +39,10 @@ export function Predict({ matchId, match, game, settled, resync, notify, online 
       else notify(`${went} No points this time.`);
     });
     // Runs once per scored over, with whatever predictions are held at that moment.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settled]);
 
   const finished = match.status === 'completed';
-  const open = finished ? null : nextOpenOver(game, { loop: matchId === 'demo' });
+  const open = finished ? null : nextOpenOver(game, { loop: match.loop });
   const inn = currentInnings(game);
   const existing = open && mine?.predictions.find((p) => sameOver(p, open));
 
@@ -137,7 +136,6 @@ export function Leaderboard({ matchId, live, resync, game }) {
     if (!live) return;
     if (scope === 'all') setRows(live);
     else load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live]);
 
   return (

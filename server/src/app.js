@@ -60,7 +60,7 @@ export function createApp(deps) {
     });
   }
 
-  // eslint-disable-next-line no-unused-vars
+  // Express recognises an error handler by its four arguments.
   app.use((err, req, res, next) => {
     if (res.headersSent) { res.destroy(); return; }
     if (err instanceof HttpError) {

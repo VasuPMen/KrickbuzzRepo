@@ -1,0 +1,99 @@
+# Krikbuzz Live
+
+A live cricket match centre: ball-by-ball scores pushed to every fan, AI commentary, over predictions with a leaderboard, fan chat, and "Ask the match". The demo match never stops.
+
+**Stack:** React, Node (Express), MongoDB, Socket.IO and plain WebSocket, optional Redis. JavaScript throughout.
+
+## Run it
+
+You need Node 20 or newer. Nothing else is required: without a `MONGODB_URI`, an embedded MongoDB is downloaded once (about 600 MB on Windows) and keeps its data in `server/.data`.
+
+```bash
+npm install
+npm run build
+npm start          # http://localhost:4000
+```
+
+For development, `npm run dev` serves the client with hot reload on http://localhost:5173.
+
+Optional settings go in `.env` (copy `.env.example`):
+
+| Setting | What it does |
+| --- | --- |
+| `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | Turns on the LLM. Several can be set; they are tried in that order. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Creates the admin account at startup. |
+| `MONGODB_URI`, `JWT_SECRET` | Required in production. |
+| `REDIS_URL` | Required only for more than one instance. |
+
+Without an LLM key everything still works: commentary uses built-in lines, "Ask the match" answers common questions from the scorecard, and chat uses the local abuse filter. The interface labels a line "AI" only when a model wrote it.
+
+## What is built
+
+| | Requirement | Where |
+| --- | --- | --- |
+| M1 | Sign-up, login, `fan` and `admin` roles checked on the server | `server/src/routes/auth.js`, `middleware/auth.js` |
+| M2 | Sequenced balls, scorecard correct to the ball | `shared/cricket.js`, `server/src/services/simulator.js` |
+| M3 | Fan-out within a second, replay on reconnect | `server/src/realtime/hub.js` |
+| M4 | Predictions: locking, one per over, 10/3 points, live leaderboard | `server/src/services/predictions.js` |
+| M5 | Chat, 5 messages per 10 s, AI moderation with 422 | `server/src/routes/matches.js`, `ai/moderation.js` |
+| M6 | Commentary per ball, grounded Q&A | `server/src/ai/` |
+| M7 | Mobile-first UI, loading/empty/error states, keyboard and screen reader support | `client/src/` |
+| G1 | Two or more instances over Redis pub/sub | `realtime/bus.js`, `docker-compose.yml` |
+| G2 | Innings summary with 3 highlights | `server/src/ai/summary.js` |
+| Bonus | Wicket push notifications, offline scorecard (PWA), voice questions | `services/push.js`, `client/sw/sw.js`, `components/Ask.jsx` |
+
+How it works, and the reasoning behind it, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## API
+
+All bodies are JSON. Errors look like `{ "error": { "code": "OVER_LOCKED", "message": "..." } }`.
+
+| Endpoint | Notes |
+| --- | --- |
+| `GET /api/health` | `{ "status": "ok" }` |
+| `POST /api/auth/signup` `{email, password, name}` | `{ token, user }` |
+| `POST /api/auth/login` `{email, password}` | `{ token, user }` |
+| `GET /api/matches`, `GET /api/matches/:id` | Score, `openOver` (the over that can be predicted), `latestSeq` |
+| `GET /api/matches/:id/balls?since=<seq>` | `{ balls }`, every ball after `seq` |
+| `POST /api/matches/:id/predictions` `{innings, over, bucket}` | Login. 409 if the over has started, is not the next one, or is already predicted |
+| `GET /api/matches/:id/leaderboard` | `?scope=game` for the current match only |
+| `POST /api/matches/:id/chat` `{text}` | Login. 422 if blocked, 429 over the limit |
+| `POST /api/matches/:id/ask` `{question}` | `{ answer, source, facts }` |
+| `POST /api/matches/:id/simulate` | Admin. `{action: "start" \| "stop" \| "speed" \| "ball", event?, intervalMs?}` |
+| `WS /ws?matchId=<id>&since=<seq>` | Missed balls first, then live. Balls are `{"type":"ball","seq":...}` |
+
+`over` counts from 0 everywhere in the API, like the 12 in "12.3", and matches the `over` field on each ball. The interface shows it as "Over 13".
+
+## Tests
+
+```bash
+npm test                 # everything
+npm run test:unit        # rules, hub ordering, AI guardrails, moderation, client reducer
+npm run test:contract    # the contract over real HTTP and WebSocket, and two instances with a crash
+npm run test:load        # 50 fans on a running server, a fifth of them reconnecting
+```
+
+Point them at a deployment with:
+
+```bash
+BASE_URL=https://your-app npm run test:contract -- contract.test.js
+npm run test:load -- --url https://your-app --clients 50 --seconds 40
+```
+
+A local run of the load test (server and clients on one machine):
+
+```
+deliveries:          770
+latency from bowled: p50 12 ms, p95 18 ms, max 20 ms
+reconnects:          10 clients, 3 to 3 balls replayed each
+missing balls:       0
+out of order:        0
+```
+
+## Deploy
+
+One Node process serves the API, the sockets and the built client.
+
+- **Render:** `render.yaml` is a Blueprint. Create a MongoDB Atlas database, then supply `MONGODB_URI`, the admin account and an LLM key. Choose a plan that does not sleep, or the demo match stops when nobody is connected.
+- **Docker:** `docker compose up --build` starts two instances with MongoDB and Redis on ports 4001 and 4002.
+- Serverless platforms are not suitable: the simulator and the sockets need a process that stays up.

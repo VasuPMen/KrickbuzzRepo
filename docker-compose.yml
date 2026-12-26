@@ -1,0 +1,32 @@
+# Two app instances sharing MongoDB and Redis: http://localhost:4001 and http://localhost:4002
+#   JWT_SECRET=... ADMIN_EMAIL=... ADMIN_PASSWORD=... docker compose up --build
+x-app: &app
+  build: .
+  environment: &env
+    MONGODB_URI: mongodb://mongo:27017/krikbuzz
+    REDIS_URL: redis://redis:6379
+    JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+    ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+    ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    GROQ_API_KEY: ${GROQ_API_KEY:-}
+    GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    TRUST_PROXY: "0"
+  depends_on: [mongo, redis]
+  restart: unless-stopped
+
+services:
+  app-1:
+    <<: *app
+    ports: ["4001:4000"]
+  app-2:
+    <<: *app
+    ports: ["4002:4000"]
+  mongo:
+    image: mongo:7
+    volumes: ["mongo:/data/db"]
+  redis:
+    image: redis:7-alpine
+
+volumes:
+  mongo:

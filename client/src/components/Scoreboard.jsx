@@ -18,11 +18,11 @@ function Plates({ value, label, size = '' }) {
   );
 }
 
-export const Scoreboard = forwardRef(function Scoreboard({ match, game, connection, viewers, children }, ref) {
+export const Scoreboard = forwardRef(function Scoreboard({ match, game, connection, viewers, compact, children }, ref) {
   const inn = currentInnings(game);
   const live = match.status === 'live';
   return (
-    <section className="board" ref={ref} aria-label="Scoreboard">
+    <section className={`board ${compact ? 'compact' : ''}`} ref={ref} aria-label="Scoreboard">
       <div className="board-top">
         <p>{match.venue}</p>
         <p className={`state ${connection === 'live' && live ? 'on' : ''}`}>

@@ -38,15 +38,20 @@ export async function summariseInnings(state, inn, llm) {
   const reply = await llm.json({
     system: SYSTEM, user: facts.map((f) => `${f.id}: ${f.text}`).join('\n'), maxTokens: 1000, timeoutMs: 12000,
   });
-  let kept = 0;
-  const check = (item, builtIn) => {
+  const grounded = (item) => {
     const text = cleanLine(item?.text, 260);
     const cited = facts.filter((f) => Array.isArray(item?.factIds) && item.factIds.includes(f.id)).map((f) => f.text).join('\n');
-    if (!text || !cited || findUngrounded(text, cited)) return builtIn;
-    kept += 1;
-    return text;
+    return text && cited && !findUngrounded(text, cited) ? text : null;
   };
-  const headline = check(reply?.headline, fallback.headline);
-  const highlights = fallback.highlights.map((line, i) => check(reply?.highlights?.[i], line));
-  return { headline, highlights, source: kept ? 'ai' : 'built-in' };
+  const headline = grounded(reply?.headline);
+  const kept = (Array.isArray(reply?.highlights) ? reply.highlights : []).map(grounded).filter(Boolean).slice(0, 3);
+  // Fill the gaps with built-in lines, starting with those about someone not mentioned yet.
+  const players = [...inn.batting, ...inn.bowling].map((p) => p.name);
+  const repeats = (line) => players.some((name) => line.startsWith(name) && kept.some((k) => k.includes(name)));
+  const spare = [...fallback.highlights].sort((a, b) => repeats(a) - repeats(b));
+  return {
+    headline: headline || fallback.headline,
+    highlights: [...kept, ...spare].slice(0, 3),
+    source: headline || kept.length ? 'ai' : 'built-in',
+  };
 }

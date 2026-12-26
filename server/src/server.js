@@ -58,13 +58,25 @@ export async function startServer({ port = config.port, llm = new Llm() } = {}) 
   // Load rooms before the first ball, so this instance never starts behind.
   const matches = await Match.find({}, { _id: 1 }).lean();
   await Promise.all(matches.map((m) => hub.room(m._id)));
-  for (const m of matches) settleLeftovers(m._id).catch((err) => console.error('[predictions]', err.message));
 
   await new Promise((resolve, reject) => {
     http.once('error', reject);
     http.listen(port, resolve);
   });
-  const simulator = new Simulator({ bus, config, onBall: createAfterBall({ bus, llm, commentary }) });
+  const simulator = new Simulator({
+    bus,
+    config,
+    onBall: createAfterBall({ bus, llm, commentary }),
+    async onTakeOver({ matchId, lastSeq }) {
+      try {
+        await settleLeftovers(matchId);
+        const silent = await Ball.find({ matchId, seq: { $lte: lastSeq }, commentary: null }).sort({ seq: -1 }).limit(100).lean();
+        for (const ball of silent.reverse()) commentary.push(ball);
+      } catch (err) {
+        console.error('[take-over]', err.message);
+      }
+    },
+  });
   await simulator.start();
 
   const actualPort = http.address().port;

@@ -11,10 +11,11 @@ const DUPLICATE_KEY = 11000;
  * lease in MongoDB; if that instance dies, the lease runs out and another picks the match up.
  */
 export class Simulator {
-  constructor({ bus, config, onBall }) {
+  constructor({ bus, config, onBall, onTakeOver }) {
     this.bus = bus;
     this.config = config;
     this.onBall = onBall; // after a ball is out: settle predictions, commentary, push, summaries
+    this.onTakeOver = onTakeOver; // finish whatever the previous bowler left undone
     this.matches = new Map(); // matchId -> { state, timer, ... } for matches this instance bowls
     this.stopped = false;
     this.onEvent = (event) => { if (event.type === 'control') this.control(event); };
@@ -56,6 +57,7 @@ export class Simulator {
     };
     this.matches.set(matchId, run);
     console.log(`[sim] bowling ${matchId} from seq ${run.state.lastSeq + 1}`);
+    this.onTakeOver?.({ matchId, lastSeq: run.state.lastSeq });
     this.schedule(run);
   }
 
@@ -139,7 +141,7 @@ export class Simulator {
       { _id: run.matchId, 'lease.owner': this.bus.instanceId },
       { $set: { running: false, open: null, 'lease.until': new Date(0) } },
     );
-    this.bus.publish({ type: 'status', matchId: run.matchId, running: false });
+    this.bus.publish({ type: 'status', matchId: run.matchId, status: 'completed' });
   }
 
   /** Admin commands arrive over the bus, so they work whichever instance took the request. */

@@ -34,6 +34,7 @@ export function matchRoutes({ hub, bus, limiter, llm, activity }) {
       title: match.title,
       venue: match.venue,
       status,
+      loop: match.loop,
       teams: match.teams.map((id) => (squads ? publicTeam(id) : { id, name: TEAMS[id].name, short: TEAMS[id].short })),
       oversPerInnings: match.oversPerInnings,
       game: room.state.game,
@@ -192,8 +193,9 @@ export function matchRoutes({ hub, bus, limiter, llm, activity }) {
       throw new HttpError(400, 'BAD_ACTION', 'action must be start, stop, speed or ball.');
     }
     bus.publish({ type: 'control', matchId, action, event, intervalMs });
-    const match = await Match.findById(matchId).lean();
-    res.json({ ok: true, action, match: present(match, req.room) });
+    const match = present(await Match.findById(matchId).lean(), req.room);
+    if (action === 'start' || action === 'stop') bus.publish({ type: 'status', matchId, status: match.status });
+    res.json({ ok: true, action, match });
   });
 
   return router;

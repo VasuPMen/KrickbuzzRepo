@@ -157,6 +157,17 @@ describe('innings summary', () => {
     const lying = await summariseInnings(state, inn, saying({ headline: { text: 'A record 999!', factIds: ['F1'] }, highlights: [{ text: 'x 777', factIds: ['F2'] }] }));
     expect(lying).toEqual(plain);
   });
+
+  it('does not repeat a player when mixing AI and built-in highlights', async () => {
+    const inn = currentInnings(state);
+    const best = bowlersOf(state).filter((b) => b.innings === inn.number)[0];
+    const facts = buildFacts({ ...state, innings: [inn], complete: false, lastBall: null });
+    const cited = facts.find((f) => f.text.startsWith('Best bowler')).id;
+    const res = await summariseInnings(state, inn, saying({ highlights: [{ text: `${best.name} was superb.`, factIds: [cited] }] }));
+    expect(res.source).toBe('ai');
+    expect(res.highlights).toHaveLength(3);
+    expect(res.highlights.filter((h) => h.includes(best.name) && !h.includes('bowled by'))).toHaveLength(1);
+  });
 });
 
 describe('llm client', () => {

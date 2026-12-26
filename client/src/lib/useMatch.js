@@ -94,7 +94,7 @@ export function useMatch(matchId, on) {
       });
       socket.on('commentary', ({ seq, text, source }) => dispatch({ type: 'commentary', lines: [{ seq, commentary: { text, source } }] }));
       socket.on('viewers', ({ count }) => dispatch({ type: 'viewers', count }));
-      socket.on('status', ({ running }) => dispatch({ type: 'status', status: running ? 'live' : 'completed' }));
+      socket.on('status', ({ status }) => dispatch({ type: 'status', status }));
       for (const event of ['chat', 'over_scored', 'summary']) {
         socket.on(event, (payload) => handlers.current[event]?.(payload));
       }

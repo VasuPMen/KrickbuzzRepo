@@ -121,7 +121,7 @@ function MatchCentre({ id }) {
       <div className={`mini-score ${boardGone && shortScore ? 'show' : ''}`} aria-hidden="true">{shortScore}</div>
       <Announcer balls={balls} />
       <div className="col-main">
-        <Scoreboard ref={boardRef} match={match} game={game} connection={connection} viewers={viewers}>
+        <Scoreboard ref={boardRef} match={match} game={game} connection={connection} viewers={viewers} compact={!wide && tab !== 'live'}>
           <WicketAlerts matchId={id} notify={notify} />
         </Scoreboard>
         {loadBefore && (
