@@ -170,8 +170,28 @@ describe('moderation', () => {
     'क्या शॉट है', 'इस साल कप हमारा', 'कैच छोड़ दिया', 'सालाना', 'गांधी', 'શું શોટ છે', 'આ સાલ કપ આપણો',
   ])('allows: %s', (text) => expect(locallyAbusive(text)).toBe(false));
 
+  // Abuse with no abusive word in it.
+  it.each([
+    'nobody would miss you if you vanished forever', 'go back to your country, your kind is not wanted here', 'No one likes you', 'nobody cares about you',
+    'the world would be better without you', "You don't deserve to live", 'why are you even alive', 'you should just disappear', 'go jump off a bridge', 'end your life', 'hope you get cancer', 'rot in hell',
+    "You people don't belong here", 'people like that should not be allowed in the country', 'people like you should not exist', 'get out of our country', 'all muslims are terrorists', 'deport all immigrants', 'go back to pakistan', 'she belongs in the kitchen',
+    'I know where you live', 'watch your back', 'I will find your family', 'someone should shoot the umpire', 'wait till I find you',
+    'you are a waste of oxygen', 'you are a complete disgrace', 'your parents must be ashamed', 'you have no brain', 'N0body would m1ss you',
+    'zeher kha le', 'doob mar', 'tujhe jaan se maar dunga', 'pakistan chale jao', 'teri aukat kya hai', 'tere jaise log', 'tujhe koi yaad nahi karega',
+    'मर जा', 'तेरी औकात', 'મરી જા',
+  ])('blocks indirect abuse: %s', (text) => expect(locallyAbusive(text)).toBe(true));
+
+  it.each([
+    'go back to your crease', 'go back to your mark', 'Kohli should go back to number 3', 'India will go back to India with the cup', 'we will miss you Dhoni', 'nobody will miss this match', 'nobody wants you to bowl again', 'no one can stop you Kohli',
+    'we are coming for you Australia', 'kill the bowling', 'watch your back foot', 'you deserve to win', 'this team deserves to suffer another loss', 'he should be dropped', 'they need to be bowled out', 'better without him in the side',
+    'people like Dhoni should not retire', 'people like you make this chat fun', 'your kind of shot, Rohit', 'I know where you bat', 'someone should hit him for six', 'waste of a review', 'what a waste of a no-ball', 'you are a legend', 'you are nothing but class',
+    'your family must be proud', 'you have no chance', 'if you cannot stand the heat', 'end of the over', 'take your catch', 'ghar me ghus ke marenge', 'maar ek six', 'usko maar chauka', 'tere jaise player nahi', 'jaan laga do', 'pakistan jeet gaya', 'Pakistan chase kar lega', 'tujhe salaam Kohli',
+    'you should just hit it', 'the umpire should be ashamed', 'nobody likes rain breaks', 'burn those tickets', 'they are killing it', 'hang in there', 'shoot, he missed it',
+    'मारो छक्का', 'से मारा',
+  ])('allows cricket talk that sounds similar: %s', (text) => expect(locallyAbusive(text)).toBe(false));
+
   it('lets the LLM block what the list misses', async () => {
-    expect(await moderate('people like that should not be allowed in the country', saying({ block: true }))).toEqual({ blocked: true, by: 'ai' });
+    expect(await moderate('that lot are all the same, wherever they come from', saying({ block: true }))).toEqual({ blocked: true, by: 'ai' });
   });
   it('gives up on slow models soon enough for five messages to fit in the rate limit window', async () => {
     const hangs = (url, { signal }) => new Promise((_, reject) => { signal.addEventListener('abort', () => reject(signal.reason)); });
