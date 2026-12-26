@@ -28,6 +28,13 @@ describe('client scorecard', () => {
     expect(after.game.innings[0].runs).toBe(next.runs);
   });
 
+  it('lets an AI line replace the built-in one, but never the reverse', () => {
+    const say = (s, text, source) => matchReducer(s, { type: 'commentary', lines: [{ seq: 2, commentary: { text, source } }] });
+    const first = say(matchReducer(loaded, { type: 'balls', balls: balls.slice(0, 3) }), 'quick', 'built-in');
+    const better = say(first, 'lively', 'ai');
+    expect([first, better, say(better, 'quick', 'built-in')].map((s) => s.balls[1].commentary.text)).toEqual(['quick', 'lively', 'lively']);
+  });
+
   it('attaches commentary that arrives after its ball', () => {
     const s = matchReducer(loaded, { type: 'balls', balls: balls.slice(0, 3) });
     const after = matchReducer(s, { type: 'commentary', lines: [{ seq: 2, commentary: { text: 'hello', source: 'ai' } }] });

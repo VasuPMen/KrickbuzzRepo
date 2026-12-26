@@ -34,12 +34,15 @@ function addBalls(state, incoming) {
   return { ...state, game, balls, lastSeq };
 }
 
+/** A ball gets its built-in line at once; the AI's line may replace that, never the other way round. */
+const improves = (now, next) => next && (!now || (now.source !== 'ai' && next.source === 'ai'));
+
 function addCommentary(state, lines) {
   const bySeq = new Map(lines.filter((l) => l.commentary).map((l) => [l.seq, l.commentary]));
   if (!bySeq.size) return state;
   return {
     ...state,
-    balls: state.balls.map((b) => (bySeq.has(b.seq) && !b.commentary ? { ...b, commentary: bySeq.get(b.seq) } : b)),
+    balls: state.balls.map((b) => (improves(b.commentary, bySeq.get(b.seq)) ? { ...b, commentary: bySeq.get(b.seq) } : b)),
   };
 }
 

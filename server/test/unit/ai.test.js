@@ -164,6 +164,27 @@ describe('commentary', () => {
     expect(saved).toEqual(['quick']);
   });
 
+  it('shows a built-in line at once while the AI is slow, then the AI line in its place', async () => {
+    const ball = { ...balls[0], matchId: 'm' };
+    const saved = [];
+    let answer;
+    const queue = new CommentaryQueue({
+      llm: { available: true, json: () => new Promise((r) => { answer = r; }) }, live: true, intervalMs: 0, firstLineMs: 10,
+      save: async (b, line) => { saved.push(line); },
+    });
+    queue.push(ball);
+    await vi.waitFor(() => expect(saved).toEqual([{ text: builtInLine(ball), source: 'built-in' }]));
+    const text = `${ball.bowler.name} steams in to ${ball.striker.name}.`;
+    answer({ lines: [{ seq: ball.seq, text }] });
+    await vi.waitFor(() => expect(saved[1]).toEqual({ text, source: 'ai' }));
+    queue.push({ ...ball, seq: ball.seq + 1 });
+    answer({ lines: [] });
+    await vi.waitFor(() => expect(saved).toHaveLength(3));
+    await new Promise((r) => { setTimeout(r, 30); });
+    expect(saved).toHaveLength(3); // the built-in line is saved once
+    queue.close();
+  });
+
   it('returns at once, however slow the LLM is', () => {
     const queue = new CommentaryQueue({ llm: { available: true, json: () => new Promise(() => {}) }, save: async () => {} });
     const started = performance.now();

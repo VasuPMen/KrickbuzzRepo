@@ -68,7 +68,7 @@ const UNSEEN = new RegExp(`\\b(${[
 ].join('|')})\\b`, 'i');
 
 /** A line that calls a single a dot ball, or a wide a no-ball, or the other way round. */
-const contradicts = (text, { runs, extraType }) => (extraType !== 'noball' && /\b(overstep\w*|no[- ]ball)\b/i.test(text)) || (runs > 0 && /\b(dot ball|another dot|no runs?)\b/i.test(text)) || (runs !== 1 && /\bsingles?\b/i.test(text));
+const contradicts = (text, { runs, extraType }) => (extraType !== 'noball' && /\b(overstep\w*|no[- ]ball)\b/i.test(text)) || (runs > 0 && /\b(dot ball|another dot|no runs?)\b/i.test(text)) || ((runs !== 1 || extraType) && /\bsingles?\b/i.test(text));
 
 // The state of the match, which a line may only mention when the ball data says the same.
 const STATE = /\b(off the mark|open(s|ed|ing)? (his |her |their |the )?account|(at|before|into|after) the (break|interval)|(end|close|finish|start) (of|to) the innings|(final|last) (ball|over|delivery)|new (batter|batsman|man)|settl(es?|ed|ing) in)\b/gi;
@@ -148,25 +148,52 @@ Reply with JSON only: {"lines":[{"seq":<seq>,"text":"<line>"}]}`;
  * rate-limited model means later commentary, not more requests.
  */
 export class CommentaryQueue {
-  constructor({ llm, save, intervalMs = 10_000, maxBatch = 12, live = false, useLlm = () => true }) {
+  constructor({ llm, save, intervalMs = 10_000, maxBatch = 12, live = false, useLlm = () => true, firstLineMs = live ? 500 : 0 }) {
     this.llm = llm;
     this.save = save; // (ball, { text, source })
     this.intervalMs = intervalMs;
     this.maxBatch = maxBatch;
     this.live = live; // an operator's match: fans are waiting for the line
     this.useLlm = useLlm;
+    this.firstLineMs = firstLineMs; // how long a ball may go without a line
+    this.first = new WeakMap(); // ball -> { timer, saved } for its built-in line
     this.pending = [];
     this.running = false;
   }
 
+  /**
+   * Nobody waits for the AI: a ball without a line by `firstLineMs` gets its built-in one, and the
+   * AI's line replaces that if it comes.
+   */
   push(ball) {
+    this.first.set(ball, { timer: setTimeout(() => this.saveBuiltIn(ball), this.firstLineMs) });
     this.pending.push(ball);
     if (!this.running) this.run();
   }
 
   /** A ball the operator took back needs no line. */
   drop(matchId, seq) {
-    this.pending = this.pending.filter((b) => b.matchId !== matchId || b.seq !== seq);
+    const taken = (b) => b.matchId === matchId && b.seq === seq;
+    this.pending.filter(taken).forEach((b) => clearTimeout(this.first.get(b)?.timer));
+    this.pending = this.pending.filter((b) => !taken(b));
+  }
+
+  /** Saves the built-in line, once. */
+  saveBuiltIn(ball) {
+    const first = this.first.get(ball) || {};
+    this.first.set(ball, first);
+    clearTimeout(first.timer);
+    first.saved ||= Promise.resolve(this.save(ball, { text: builtInLine(ball), source: 'built-in' }))
+      .catch((err) => console.error('[commentary]', err.message));
+    return first.saved;
+  }
+
+  /** Saves the AI's line, after the built-in one if that is already on its way. */
+  async saveAi(ball, text) {
+    const first = this.first.get(ball);
+    clearTimeout(first?.timer);
+    await first?.saved;
+    await this.save(ball, { text, source: 'ai' });
   }
 
   async run() {
@@ -194,7 +221,7 @@ export class CommentaryQueue {
       const lines = withLlm && this.useLlm(matchId) ? await this.ask(balls) : new Map();
       for (const ball of balls) {
         const text = lines.get(ball.seq);
-        await this.save(ball, text ? { text, source: 'ai' } : { text: builtInLine(ball), source: 'built-in' });
+        await (text ? this.saveAi(ball, text) : this.saveBuiltIn(ball));
       }
     }));
     const failed = results.find((r) => r.status === 'rejected');
@@ -217,7 +244,7 @@ export class CommentaryQueue {
     });
     for (const line of Array.isArray(reply?.lines) ? reply.lines : []) {
       const ball = balls.find((b) => b.seq === Number(line?.seq));
-      const text = cleanLine(line?.text, 300);
+      const text = cleanLine(line?.text, 300)?.replace(/^key moment[^:]{0,12}: */i, '');
       if (!ball || !text || guessesGender(text) || claimsTooMuch(text, ball.moments) || contradicts(text, ball) || misreadsMatch(text, ball)) continue;
       if (!findUngrounded(text, ballFacts(ball), names)) good.set(ball.seq, withMoments(text, ball));
     }
