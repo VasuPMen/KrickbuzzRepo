@@ -6,6 +6,7 @@ import { teamsOf } from '../engine/teams.js';
 import { HttpError } from '../errors.js';
 import { Answer, Ball, ChatMessage, InningsSummary, Match, Prediction, PushSubscription, Question } from '../models.js';
 import { ballStore } from './ballStore.js';
+import { withoutListNumber } from './playerNames.js';
 import { leaderboard, reopenOver, voidAll } from './predictions.js';
 import {
   addQuestion, answerQuestion, closeQuestion, findQuestion, publicQuestion, removeQuestion, reopenQuestions, voidQuestions,
@@ -48,7 +49,7 @@ function assertAhead(startsAt, before = null) {
 
 function readPlayers(players, side, team, least = 2) {
   if (!Array.isArray(players)) bad('BAD_PLAYERS', `Add the players for ${team}.`);
-  const names = players.map((p) => readName(p, `a player name for ${team}`));
+  const names = players.map((p) => readName(typeof p === 'string' ? withoutListNumber(p) : p, `a player name for ${team}`));
   if (names.length < least || names.length > 11) bad('BAD_PLAYERS', `${team} needs ${least || 'up'} to 11 players.`);
   if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) bad('BAD_PLAYERS', `${team} has the same player twice.`);
   return names.map((n, i) => ({ id: `${side + 1}-${i + 1}`, name: n }));

@@ -11,6 +11,7 @@ import { Bus } from './realtime/bus.js';
 import { Hub } from './realtime/hub.js';
 import { createSocketIo } from './realtime/socketIo.js';
 import { createWsTransport } from './realtime/wsServer.js';
+import { tidySavedNames } from './services/playerNames.js';
 import { ballStore } from './services/ballStore.js';
 import { Operator } from './services/operator.js';
 import { settleLeftovers } from './services/predictions.js';
@@ -70,6 +71,8 @@ export async function startServer({ port = config.port, llm = new Llm() } = {}) 
     if (pathname === '/ws' || pathname === '/ws/') ws.handleUpgrade(req, socket, head);
     else if (!pathname.startsWith('/socket.io')) socket.destroy();
   });
+
+  await tidySavedNames().catch((err) => console.error('[names]', err.message));
 
   // Load rooms before the first ball, so this instance never starts behind.
   const matches = await Match.find({}, { _id: 1 }).lean();

@@ -99,6 +99,26 @@ describe('a hand-scored match', () => {
     expect((await put(names)).status).toBe(409);
   });
 
+  it('cleans list numbers out of matches saved before', async () => {
+    const { Match, Ball, InningsSummary } = await import('../../src/models.js');
+    const { tidySavedNames } = await import('../../src/services/playerNames.js');
+    const { id } = await create();
+    await start(id);
+    await score(id, { runs: 4 });
+    const { squads } = await Match.findById(id).lean();
+    squads[0].players[0].name = '1. Aman Test';
+    squads[1].players[0].name = '11. Eman Test';
+    await Match.updateOne({ _id: id }, { $set: { squads } });
+    await Ball.updateOne({ matchId: id }, { $set: { striker: squads[0].players[0], bowler: squads[1].players[0], commentary: { text: 'FOUR! 1. Aman Test beats 11. Eman Test. 4. More to come', source: 'ai' } } });
+    await InningsSummary.create({ matchId: id, game: 1, innings: 1, headline: '1. Aman Test shone.', highlights: ['11. Eman Test toiled.'] });
+    await tidySavedNames();
+    await tidySavedNames(); // nothing left to do
+    const [match, ball, summary] = [await Match.findById(id).lean(), await Ball.findOne({ matchId: id }).lean(), await InningsSummary.findOne({ matchId: id }).lean()];
+    expect([match.squads[0].players[0].name, match.squads[1].players[0].name]).toEqual(['Aman Test', 'Eman Test']);
+    expect(ball).toMatchObject({ seq: 1, runs: 4, striker: { id: '1-1', name: 'Aman Test' }, bowler: { name: 'Eman Test' }, commentary: { text: 'FOUR! Aman Test beats Eman Test. 4. More to come', source: 'ai' } });
+    expect(summary).toMatchObject({ headline: 'Aman Test shone.', highlights: ['Eman Test toiled.'] });
+  });
+
   it('announces upcoming matches, soonest first, and lets the time move until the toss', async () => {
     const inHours = (h) => new Date(Date.now() + h * 3600_000).toISOString();
     const post = (startsAt) => api.post('/api/matches', { ...details, startsAt }, admin);

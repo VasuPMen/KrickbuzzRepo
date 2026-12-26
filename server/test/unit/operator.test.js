@@ -32,6 +32,12 @@ describe('match details', () => {
     expect(shortName('Kolkata Knight Riders')).toBe('KKR');
   });
 
+  it('drops the numbers of a pasted list, and nothing else', () => {
+    const pasted = ['1. Rohit Sharma', '2) Virat Kohli', '(3) K. L. Rahul', '- Hardik Pandya', '5 Jasprit Bumrah', 'A. B. de Villiers', "10.Dan O'Neil"];
+    const { squads: [team] } = readDetails({ ...body, teams: [{ name: 'Red Lions', players: pasted }, body.teams[1]] });
+    expect(team.players.map((p) => p.name)).toEqual(['Rohit Sharma', 'Virat Kohli', 'K. L. Rahul', 'Hardik Pandya', 'Jasprit Bumrah', 'A. B. de Villiers', "Dan O'Neil"]);
+  });
+
   it.each([
     [{ teams: [body.teams[0]] }, /two teams/],
     [{ teams: [body.teams[0], body.teams[0]] }, /different names/],
