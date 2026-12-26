@@ -3,6 +3,7 @@ import { createAfterBall } from './afterBall.js';
 import { CommentaryQueue } from './ai/commentary.js';
 import { DEMO_MATCH } from './engine/teams.js';
 import { Llm } from './ai/llm.js';
+import { Transcriber } from './ai/transcribe.js';
 import { createApp } from './app.js';
 import { config } from './config.js';
 import { closeDb, connectDb } from './db.js';
@@ -29,7 +30,7 @@ function createActivity() {
   };
 }
 
-export async function startServer({ port = config.port, llm = new Llm() } = {}) {
+export async function startServer({ port = config.port, llm = new Llm(), transcriber = new Transcriber() } = {}) {
   await connectDb();
   await initPush();
 
@@ -63,7 +64,7 @@ export async function startServer({ port = config.port, llm = new Llm() } = {}) 
 
   const onBall = createAfterBall({ bus, llm, commentary, historyBalls: config.historyBalls, useLlm });
   const operator = new Operator({ bus, hub, onBall, commentary });
-  const app = createApp({ hub, bus, limiter, llm, activity, operator });
+  const app = createApp({ hub, bus, limiter, llm, transcriber, activity, operator });
   const http = createServer(app);
   const io = createSocketIo(http, hub);
   const ws = createWsTransport(hub);

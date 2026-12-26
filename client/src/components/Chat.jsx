@@ -33,7 +33,7 @@ export function Chat({ matchId, messages, setMessages, resync, active, online })
   // Follow new messages, unless the fan has scrolled up to read.
   useLayoutEffect(() => {
     if (pinned.current && list.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [messages, active, phase]);
+  }, [messages, active, phase, error]); // an error line makes the list shorter
 
   useEffect(() => {
     if (wait <= 0) return undefined;

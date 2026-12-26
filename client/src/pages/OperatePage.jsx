@@ -96,6 +96,7 @@ function Operate({ id }) {
       {/* Closed sections stay mounted, so a half-entered wicket or prediction is still there on return. */}
       <Panel id="live" active={section === 'live'}>
         <Scoreboard match={match} game={view} connection={connection} viewers={viewers} />
+        <div className="work">
         {match.status === 'upcoming' && <Toss match={match} disabled={!online || busy} onStart={(body) => act('/start', body)} />}
         {lineups}
         {match.status === 'live' && !lineups && <ScoringPad match={match} game={game} online={online} notify={notify} />}
@@ -115,9 +116,12 @@ function Operate({ id }) {
             onNoResult={() => act('/end')}
           />
         )}
+        </div>
       </Panel>
       <Panel id="predict" active={section === 'predict'}>
+        <div className="work">
         <QuestionDesk match={match} game={game} questions={asked.questions} online={online} notify={notify} />
+        </div>
         <Leaderboard matchId={id} live={board} resync={resync} empty="Nobody has scored yet. Fans appear here once a prediction is finished." />
       </Panel>
       <div className="toast-area" role="status" aria-live="polite">

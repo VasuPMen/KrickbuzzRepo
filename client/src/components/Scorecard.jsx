@@ -1,3 +1,4 @@
+import { Crest } from './Crest.jsx';
 import { Squads } from './Squads.jsx';
 import { economy, formatOvers, runRate, strikeRate } from '@krikbuzz/shared';
 
@@ -15,20 +16,20 @@ export function Scorecard({ game }) {
     <div className="scorecard">
       {game.result && <p className="result">{game.result.text}</p>}
       {[...game.innings].reverse().map((inn) => (
-        <InningsCard key={inn.number} inn={inn} batting={team(inn.battingTeam)} bowling={team(inn.bowlingTeam)} />
+        <InningsCard key={inn.number} inn={inn} teams={game.teams} batting={team(inn.battingTeam)} bowling={team(inn.bowlingTeam)} />
       ))}
     </div>
   );
 }
 
-function InningsCard({ inn, batting, bowling }) {
+function InningsCard({ inn, teams, batting, bowling }) {
   const batted = inn.batting.filter((b) => b.status !== 'yet');
   const yet = inn.batting.filter((b) => b.status === 'yet');
   const { extras: x } = inn;
   return (
     <section>
       <h2 className="innings-head">
-        <span>{batting.name}</span>
+        <span><Crest teams={teams} id={batting.id} size={28} /> {batting.name}</span>
         <span>{inn.runs}/{inn.wickets} <small>({formatOvers(inn.legalBalls)} ov, {runRate(inn.runs, inn.legalBalls).toFixed(2)})</small></span>
       </h2>
       <table>

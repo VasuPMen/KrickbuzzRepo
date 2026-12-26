@@ -152,6 +152,13 @@ describe('moderation', () => {
     'you are an idiot', 'fuck off', 'f u c k this', 'fuuuck', 'sh1thead', 'chutiya umpire', 'madarchod', 'go die', 'kill yourself',
     'The umpire is a moron', 'tu kutta hai', 'गांडू',
     'f*ck you', 'f**k off', 'fck you', 'shut up you fool', 'You are useless, get lost', 'you suck', 'go to hell', 'teri maa ki', 'tu pagal hai', 'you people are terrorists', 'piss off',
+    // Hinglish, Gujarati and Marathi, with the spellings people really use.
+    'mc', 'M.C.', 'bc kya kar raha hai', 'bkl', 'bhosadike', 'madarchoood', 'bhen-chod', 'behanchod', 'ma dar chod', 'chu tiya', 'chootiya', 'gaaand', 'haramzada', 'saala kutta', 'sala', 'lauda', 'lavde', 'jhaatu', 'bhadwe', 'gadha hai tu', 'bewakoof', 'tari maa ni', 'gando', 'aai zhavli', 'teri maki',
+    // Devanagari and Gujarati script.
+    'चुतिया', 'चूतिया', 'भोसड़ीके', 'गाँडू', 'लौड़ा', 'रंडी', 'साला', 'तेरी माँ की', 'ગાંડુ', 'ભોસડીના', 'માદરચોદ', 'લોડો',
+    // Disguised.
+    'ch*tiya', 'm*****chod', 'b*****d', 'ch00tiya', '\u0441hutiya', 'f\u0585ck off you suck', 'fu.ck', '\u{1F595}',
+    'dumbass', 'wanker', 'pussy', 'stupid umpire', 'he is a clown', 'go kill urself', 'send nudes',
   ])('blocks: %s', (text) => expect(locallyAbusive(text)).toBe(true));
 
   it.each([
@@ -159,6 +166,8 @@ describe('moderation', () => {
     '145/4 is a good total', 'Class bowling from Farhan Shaikh', 'I hate these rain breaks', 'they need 24 off 12 balls', 'Kya shot hai yaar',
     'Assam fans here!', 'nice cover drive', 'this is stupidly good cricket',
     'What an over! 1798293955347', 'That review was useless', 'We were fools to bowl first', 'You beauty!', 'Shot! He killed that ball', 'Shut up and take my money, what a six', 'I hate rain', 'F. Khan bowls', 'Six off 4-1-20-3', 'You all played well',
+    'kya chakka mara', 'catch chod diya yaar', 'catch chhod diya', 'gandi bowling', 'Gandhi stadium', 'Harshit Rana bowls', 'chinks in the armour', 'Sussex v Essex', 'chutney', 'aaj chutti hai', 'he will jerk his arm', 'Rand Afrikaans', 'stupid shot', 'this pitch is trash', 'kohli 50* not out', 'MC Stan', 'McCullum', 'maro six', 'mar ja six', 'is saal cup hamara', 'bahut accha khela bhai', 'passed the class', 'Kshitij', 'hamstring niggle',
+    'क्या शॉट है', 'इस साल कप हमारा', 'कैच छोड़ दिया', 'सालाना', 'गांधी', 'શું શોટ છે', 'આ સાલ કપ આપણો',
   ])('allows: %s', (text) => expect(locallyAbusive(text)).toBe(false));
 
   it('lets the LLM block what the list misses', async () => {

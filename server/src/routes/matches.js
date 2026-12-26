@@ -1,8 +1,9 @@
 import { once } from 'node:events';
-import { Router } from 'express';
+import { raw, Router } from 'express';
 import { currentInnings, previewLineUp, scoreOf } from '@krikbuzz/shared';
 import { askMatch } from '../ai/ask.js';
 import { moderate } from '../ai/moderation.js';
+import { AUDIO_TYPES } from '../ai/transcribe.js';
 import { FORCED_EVENTS } from '../engine/bowlBall.js';
 import { DEMO_MATCH, teamsOf } from '../engine/teams.js';
 import { HttpError } from '../errors.js';
@@ -20,7 +21,7 @@ const publicMessage = (m) => ({
   id: String(m._id), userId: String(m.user), name: m.name, role: m.role, text: m.text, createdAt: m.createdAt,
 });
 
-export function matchRoutes({ hub, bus, limiter, llm, activity, operator }) {
+export function matchRoutes({ hub, bus, limiter, llm, transcriber, activity, operator }) {
   const router = Router();
 
   function present(match, room, { squads = false } = {}) {
@@ -236,6 +237,26 @@ export function matchRoutes({ hub, bus, limiter, llm, activity, operator }) {
     const lineup = currentInnings(state)?.complete === false ? currentLineUp(req.room) : null;
     const now = previewLineUp(state, lineup && { ...lineup, bowlerId: null });
     res.json(await askMatch(question, { ...now, abandoned: match.abandoned }, llm));
+  });
+
+  // A recorded question in, its words out. The client then asks them like a typed question.
+  router.post('/:id/voice', optionalAuth, async (req, res, next) => {
+    const slot = await limiter.take(`voice:${req.user?._id || req.ip}`, 10, 60_000);
+    if (!slot.ok) {
+      res.set('Retry-After', String(Math.ceil(slot.retryAfterMs / 1000)));
+      throw new HttpError(429, 'RATE_LIMITED', 'That is a lot of questions. Wait a moment and ask again.');
+    }
+    next();
+  }, raw({ type: AUDIO_TYPES, limit: '500kb' }), async (req, res) => {
+    if (!Buffer.isBuffer(req.body) || !req.body.length) throw new HttpError(400, 'NO_AUDIO', 'Send a recording of your question.');
+    if (!transcriber.available) throw new HttpError(503, 'VOICE_UNAVAILABLE', 'Voice is not working right now. Type your question instead.');
+    try {
+      const names = teamsOf(req.room.match).flatMap((t) => t.players.map((p) => p.name));
+      res.json({ text: await transcriber.text(req.body, req.get('content-type'), names) });
+    } catch (err) {
+      console.warn(`[voice] ${err.message}`);
+      throw new HttpError(503, 'VOICE_UNAVAILABLE', 'Voice is not working right now. Type your question instead.');
+    }
   });
 
   router.get('/:id/summaries', async (req, res) => {

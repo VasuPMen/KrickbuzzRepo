@@ -1,5 +1,7 @@
 import { Link, Route, Routes, useLocation } from 'react-router-dom';
+import { Icon } from './components/Icon.jsx';
 import { useAuth } from './lib/auth.jsx';
+import { backFrom } from './lib/back.js';
 import { useNewVersion } from './lib/update.js';
 import { AuthPage } from './pages/AuthPage.jsx';
 import { HomePage } from './pages/HomePage.jsx';
@@ -35,10 +37,12 @@ export function App() {
 
 function Header() {
   const { user, logout } = useAuth();
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
+  const back = backFrom(pathname, state);
   const from = pathname.startsWith('/match') ? pathname : '/';
   return (
     <header className="top">
+      {back && <Link to={back} className="back"><Icon name="back" /><span>Back</span></Link>}
       <Link to="/" className="brand" aria-label="Krikbuzz Live, all matches">
         <img src="/icon.svg" alt="" width="26" height="26" />
         Krikbuzz <span>Live</span>
@@ -46,8 +50,8 @@ function Header() {
       <nav aria-label="Account">
         {user ? (
           <>
-            <span className="who"><span>{user.name}</span>{user.role === 'admin' && <b className="tag">admin</b>}</span>
-            <button type="button" className="link" onClick={logout}>Log out</button>
+            <span className="who"><i aria-hidden="true">{[...user.name.trim()][0]?.toUpperCase()}</i><span>{user.name}</span>{user.role === 'admin' && <b className="tag">admin</b>}</span>
+            <button type="button" className="logout" onClick={logout}><Icon name="logout" /><span>Log out</span></button>
           </>
         ) : (
           <Link to="/login" state={{ from }} className="button small">Log in</Link>

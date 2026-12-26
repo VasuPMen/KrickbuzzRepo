@@ -31,7 +31,7 @@ export function Tabs({ label, tabs, active, onChange, className = '' }) {
           tabIndex={active === t.id ? 0 : -1}
           onClick={() => onChange(t.id)}
         >
-          <Icon name={t.id} />
+          <Icon name={t.icon ?? t.id} />
           <span>{t.label}</span>
           {t.badge && <i className="dot"><span className="sr-only">{t.badge}</span></i>}
         </button>
@@ -40,7 +40,9 @@ export function Tabs({ label, tabs, active, onChange, className = '' }) {
   );
 }
 
-export function Panel({ id, active, children, className = '' }) {
+export function Panel({ id, active, children, className = '', label }) {
+  // With a label it is always shown beside others, with no tab of its own.
+  if (label) return <section id={`panel-${id}`} aria-label={label} className={`panel ${className}`}>{children}</section>;
   return (
     <section id={`panel-${id}`} role="tabpanel" aria-labelledby={`tab-${id}`} hidden={!active} className={`panel ${className}`}>
       {children}

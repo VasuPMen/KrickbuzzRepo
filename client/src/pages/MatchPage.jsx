@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { currentInnings, formatOvers, previewLineUp } from '@krikbuzz/shared';
 import { AdminPanel } from '../components/AdminPanel.jsx';
@@ -16,8 +16,12 @@ import { useMediaQuery, useTitle } from '../lib/hooks.js';
 import { useMatch } from '../lib/useMatch.js';
 import { useQuestions } from '../lib/useQuestions.js';
 
-const MAIN = [{ id: 'live', label: 'Live' }, { id: 'card', label: 'Scorecard' }];
-const SIDE = [{ id: 'predict', label: 'Predict' }, { id: 'chat', label: 'Chat' }, { id: 'ask', label: 'Ask' }];
+const TABS = [{ id: 'live', label: 'Live' }, { id: 'card', label: 'Scorecard' }, { id: 'predict', label: 'Predict' }, { id: 'chat', label: 'Chat' }, { id: 'ask', label: 'Ask' }];
+const SECTIONS = [
+  { id: 'section-live', icon: 'live', label: 'Live & Scorecard' },
+  { id: 'section-predict', icon: 'predict', label: 'Predict' },
+  { id: 'section-talk', icon: 'chat', label: 'Chat & Ask' },
+];
 
 export function MatchPage() {
   const { id } = useParams();
@@ -26,10 +30,9 @@ export function MatchPage() {
 
 function MatchCentre({ id }) {
   const { user } = useAuth();
-  const wide = useMediaQuery('(min-width: 960px)');
+  const wide = useMediaQuery('(min-width: 900px)'); // three sections instead of five tabs
   const [tab, setTab] = useState('live'); // phone: one of five
-  const [main, setMain] = useState('live'); // desktop: one of each column
-  const [side, setSide] = useState('predict');
+  const [section, setSection] = useState('section-live'); // wider screens: one of three
   const [messages, setMessages] = useState([]);
   const [unread, setUnread] = useState(false);
   const [summaries, setSummaries] = useState([]);
@@ -47,7 +50,7 @@ function MatchCentre({ id }) {
   }, [toast]);
 
   const asked = useQuestions(id, resync);
-  const chatOpen = (wide ? side : tab) === 'chat';
+  const chatOpen = wide ? section === 'section-talk' : tab === 'chat';
   const live = useMatch(id, {
     chat: ({ message }) => {
       setMessages((m) => mergeMessages(m, [message]));
@@ -101,6 +104,14 @@ function MatchCentre({ id }) {
 
   // Once the board scrolls away, keep the score in view.
   const boardRef = useRef(null);
+  const colsRef = useRef(null);
+  // Chat needs the height, so bring it fully into view. Others only go back up from far down a long feed.
+  const opened = useRef(section);
+  useLayoutEffect(() => {
+    if (opened.current === section) return;
+    opened.current = section;
+    if (section === 'section-talk' || colsRef.current.getBoundingClientRect().top < 0) colsRef.current.scrollIntoView();
+  }, [section]);
   const [boardGone, setBoardGone] = useState(false);
   useEffect(() => {
     if (!boardRef.current) return undefined;
@@ -123,9 +134,9 @@ function MatchCentre({ id }) {
   }
   if (phase === 'loading') {
     return (
-      <main id="main" className="page match">
-        <div className="board skeleton-board" role="status" aria-label="Loading match" />
-        <div className="skeleton lines" /><div className="skeleton lines" />
+      <main id="main" className="match">
+        <div className="board bleed skeleton-board" role="status" aria-label="Loading match" />
+        <div className="cols"><div><div className="skeleton lines" /><div className="skeleton lines" /></div></div>
       </main>
     );
   }
@@ -134,18 +145,20 @@ function MatchCentre({ id }) {
   if (user?.role === 'admin' && match.manual) return <Navigate to={`/operate/${id}`} replace />;
 
   const online = connection === 'live';
-  const showing = (panel) => (wide ? panel === main || panel === side : panel === tab);
-  const withBadge = (tabs) => tabs.map((t) => (t.id === 'chat' && unread ? { ...t, badge: 'New messages' } : t));
+  // Phone: every panel has its own tab. Wider screens: one tab opens a section with its panels side by side.
+  const pane = (panel, label) => (wide ? { label } : { active: panel === tab });
+  const group = (name) => (wide ? { role: 'tabpanel', id: `panel-${name}`, 'aria-labelledby': `tab-${name}`, hidden: section !== name } : {});
+  const withBadge = (tabs, on) => tabs.map((t) => (t.id === on && unread ? { ...t, badge: 'New messages' } : t));
   const loadBefore = connection !== 'live' && balls.length > 0;
 
   return (
-    <main id="main" className="page match">
+    <main id="main" className="match">
       <div className={`mini-score ${boardGone && shortScore ? 'show' : ''}`} aria-hidden="true">{shortScore}</div>
       <Announcer balls={balls} />
-      <div className="col-main">
-        <Scoreboard ref={boardRef} match={match} game={view} connection={connection} viewers={viewers} compact={!wide && tab !== 'live'}>
-          <WicketAlerts matchId={id} notify={notify} />
-        </Scoreboard>
+      <Scoreboard ref={boardRef} bleed match={match} game={view} connection={connection} viewers={viewers} compact={!wide && tab !== 'live'}>
+        <WicketAlerts matchId={id} notify={notify} />
+      </Scoreboard>
+      <div className="cols" ref={colsRef}>
         {loadBefore && (
           <p className="banner" role="status">
             {connection === 'offline' ? "You're offline. This is the last score we have; every ball you miss will be filled in." : 'Connecting to the live feed.'}
@@ -153,22 +166,25 @@ function MatchCentre({ id }) {
         )}
         {!match.manual && <p className="banner">This is a simulated demo match with made-up teams.</p>}
         {user?.role === 'admin' && !match.manual && <AdminPanel matchId={id} status={match.status} onChanged={setStatusOverride} notify={notify} />}
-        {wide && <Tabs label="Match" tabs={MAIN} active={main} onChange={setMain} />}
-        <Panel id="live" active={showing('live')}><Feed balls={balls} game={game} summaries={summaries} status={match.status} /></Panel>
-        <Panel id="card" active={showing('card')}><Scorecard game={view} /></Panel>
+        {wide && <Tabs className="sections" label="Match" tabs={withBadge(SECTIONS, 'section-talk')} active={section} onChange={setSection} />}
+        <div className="pair pair-live" {...group('section-live')}>
+          <Panel id="live" {...pane('live', 'Live')}><Feed balls={balls} game={game} summaries={summaries} status={match.status} /></Panel>
+          <Panel id="card" {...pane('card', 'Scorecard')}><Scorecard game={view} /></Panel>
+        </div>
+        <div className="pair-predict" {...group('section-predict')}>
+          <Panel id="predict" {...pane('predict', 'Predict')}>
+            <Predict matchId={id} match={match} game={game} settled={settled} resync={resync} notify={notify} online={online} questions={asked.questions} setMyAnswer={asked.setMine} />
+            <Leaderboard matchId={id} live={board} resync={resync} game={game.game} loop={match.loop} />
+          </Panel>
+        </div>
+        <div className="pair pair-talk" {...group('section-talk')}>
+          <Panel id="chat" {...pane('chat', 'Chat')}>
+            <Chat matchId={id} messages={messages} setMessages={setMessages} resync={resync} active={chatOpen} online={online} />
+          </Panel>
+          <Panel id="ask" {...pane('ask', 'Ask')}><Ask matchId={id} online={online} /></Panel>
+        </div>
       </div>
-      <div className="col-side">
-        {wide && <Tabs label="Take part" tabs={withBadge(SIDE)} active={side} onChange={setSide} />}
-        <Panel id="predict" active={showing('predict')}>
-          <Predict matchId={id} match={match} game={game} settled={settled} resync={resync} notify={notify} online={online} questions={asked.questions} setMyAnswer={asked.setMine} />
-          <Leaderboard matchId={id} live={board} resync={resync} game={game.game} loop={match.loop} />
-        </Panel>
-        <Panel id="chat" active={showing('chat')}>
-          <Chat matchId={id} messages={messages} setMessages={setMessages} resync={resync} active={chatOpen} online={online} />
-        </Panel>
-        <Panel id="ask" active={showing('ask')}><Ask matchId={id} online={online} /></Panel>
-      </div>
-      {!wide && <Tabs className="bottom" label="Match" tabs={withBadge([...MAIN, ...SIDE])} active={tab} onChange={(t) => { setTab(t); window.scrollTo({ top: 0 }); }} />}
+      {!wide && <Tabs className="bottom" label="Match" tabs={withBadge(TABS, 'chat')} active={tab} onChange={(t) => { setTab(t); window.scrollTo({ top: 0 }); }} />}
       <div className="toast-area" role="status" aria-live="polite">
         {toast && <p key={toast.at} className={`toast ${toast.tone}`}>{toast.text}</p>}
       </div>

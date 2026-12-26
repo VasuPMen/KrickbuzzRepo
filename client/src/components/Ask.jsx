@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, storage } from '../lib/api.js';
+import { canRecord, recordQuestion } from '../lib/recorder.js';
+import { canSpeak, hush, say } from '../lib/speech.js';
 import { Icon } from './Icon.jsx';
 
 const IDEAS = ['Who is the top scorer?', 'Who is the best bowler?', 'What happened in the last over?', 'How big is this partnership?', 'How many sixes so far?'];
 const SOURCE = { ai: "Worded by AI, checked against this match's scorecard", data: 'Straight from the scorecard', refused: null };
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-const canSpeak = 'speechSynthesis' in window;
+let browserHears = Boolean(Recognition);
+const BLOCKED = 'The microphone is blocked. Allow it for this site, or type your question.';
+const SILENT = "I didn't hear anything. Tap the microphone and try again.";
+const BROKEN = 'Voice is not working right now. Type your question instead.';
 
 export function Ask({ matchId, online }) {
   const [thread, setThread] = useState([]);
@@ -14,22 +19,19 @@ export function Ask({ matchId, online }) {
   const [listening, setListening] = useState(false);
   const [voiceError, setVoiceError] = useState(null);
   const [aloud, setAloud] = useState(() => storage.get('kb:aloud') ?? false);
-  const recognition = useRef(null);
+  const voice = useRef(null); // whatever is listening now
+  const gone = useRef(false);
   const end = useRef(null);
 
-  useEffect(() => () => {
-    recognition.current?.abort();
-    if (canSpeak) window.speechSynthesis.cancel();
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      voice.current?.abort();
+      hush();
+    };
   }, []);
   useEffect(() => { if (thread.length) end.current?.scrollIntoView({ block: 'nearest' }); }, [thread]);
-
-  const say = (answer) => {
-    if (!canSpeak) return;
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(answer.replace(/(\d+)\/(\d+)/g, '$1 for $2'));
-    utterance.lang = 'en-IN';
-    window.speechSynthesis.speak(utterance);
-  };
 
   const ask = async (question, spoken = false) => {
     const q = question.trim();
@@ -50,34 +52,72 @@ export function Ask({ matchId, online }) {
     }
   };
 
-  const listen = () => {
-    if (listening) { recognition.current.stop(); return; }
-    setVoiceError(null);
+  const hearBrowser = () => {
     const rec = new Recognition();
-    recognition.current = rec;
+    voice.current = rec;
     rec.lang = 'en-IN';
     rec.interimResults = true;
     let heard = '';
+    let failed = false;
     rec.onresult = (e) => {
       heard = Array.from(e.results).map((r) => r[0].transcript).join('');
       setText(heard);
     };
     rec.onerror = (e) => {
       if (e.error === 'aborted') return;
-      setVoiceError({
-        'not-allowed': 'The microphone is blocked. Allow it for this site, or type your question.',
-        'no-speech': "I didn't hear anything. Tap the microphone and try again.",
-      }[e.error] || 'Voice is not working right now. Type your question instead.');
+      if (e.error === 'not-allowed') setVoiceError(BLOCKED);
+      else if (e.error === 'no-speech') setVoiceError(SILENT);
+      else failed = true;
     };
     rec.onend = () => {
+      if (gone.current) return;
+      if (failed && !heard) {
+        // Some browsers offer speech recognition but block the service behind it. Record instead, now and next time.
+        browserHears = false;
+        hearRecording();
+        return;
+      }
       setListening(false);
       if (heard) ask(heard, true);
     };
+    rec.start();
+  };
+
+  const hearRecording = async () => {
+    if (!canRecord) { setListening(false); setVoiceError(BROKEN); return; }
     try {
-      rec.start();
-      setListening(true);
+      const recording = await recordQuestion(async (audio) => {
+        setListening(false);
+        if (!audio) { setVoiceError(SILENT); return; }
+        setBusy(true);
+        try {
+          const { text: heard } = await api(`/matches/${matchId}/voice`, { method: 'POST', body: audio });
+          if (heard) await ask(heard, true);
+          else setVoiceError(SILENT);
+        } catch (err) {
+          setVoiceError(err.message);
+        } finally {
+          setBusy(false);
+        }
+      });
+      voice.current = recording;
+      if (gone.current) recording.abort();
+    } catch (err) {
+      setListening(false);
+      setVoiceError({ NotAllowedError: BLOCKED, NotFoundError: 'No microphone was found. Connect one, or type your question.' }[err.name] || BROKEN);
+    }
+  };
+
+  const listen = () => {
+    if (listening) { voice.current?.stop(); return; }
+    setVoiceError(null);
+    hush(); // or it would hear its own answer
+    setListening(true);
+    if (!browserHears) { hearRecording(); return; }
+    try {
+      hearBrowser();
     } catch {
-      setVoiceError('Voice is not working right now. Type your question instead.');
+      hearRecording();
     }
   };
 
@@ -85,7 +125,9 @@ export function Ask({ matchId, online }) {
     const next = !aloud;
     setAloud(next);
     storage.set('kb:aloud', next);
-    if (!next && canSpeak) window.speechSynthesis.cancel();
+    const last = thread.findLast((t) => t.a);
+    if (!next) hush();
+    else if (last) say(last.a);
   };
 
   return (
@@ -118,7 +160,7 @@ export function Ask({ matchId, online }) {
       <form className="composer" onSubmit={(e) => { e.preventDefault(); ask(text); }}>
         <label className="sr-only" htmlFor="ask-text">Your question</label>
         <input id="ask-text" value={text} maxLength={300} autoComplete="off" placeholder={listening ? 'Listening' : 'Ask about this match'} onChange={(e) => setText(e.target.value)} />
-        {Recognition && (
+        {(Recognition || canRecord) && (
           <button type="button" className={`icon-button ${listening ? 'listening' : ''}`} aria-pressed={listening} disabled={!online || busy} onClick={listen} aria-label={listening ? 'Stop listening' : 'Ask by voice'}>
             <Icon name="mic" />
           </button>

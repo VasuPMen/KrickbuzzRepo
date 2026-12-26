@@ -40,7 +40,7 @@ Without an LLM key everything still works: commentary uses built-in lines, "Ask 
 | M7 | Mobile-first UI, loading/empty/error states, keyboard and screen reader support | `client/src/` |
 | G1 | Two or more instances over Redis pub/sub | `realtime/bus.js`, `docker-compose.yml` |
 | G2 | Innings summary with 3 highlights | `server/src/ai/summary.js` |
-| Bonus | Wicket push notifications, offline scorecard (PWA), voice questions | `services/push.js`, `client/sw/sw.js`, `components/Ask.jsx` |
+| Bonus | Wicket push notifications, offline scorecard (PWA), voice questions | `services/push.js`, `client/sw/sw.js`, `components/Ask.jsx`, `ai/transcribe.js` |
 
 How it works, and the reasoning behind it, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

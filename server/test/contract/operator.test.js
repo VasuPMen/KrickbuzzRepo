@@ -5,6 +5,7 @@ import { contractClient } from './client.js';
 let api;
 let admin;
 let stop;
+let base;
 const team = (name, letters) => ({ name, players: letters.split('').map((l) => `${l}man Test`) });
 const details = { venue: 'Town Ground', oversPerInnings: 1, teams: [team('North Stars', 'ABCD'), team('South Winds', 'EFGH')] };
 
@@ -17,7 +18,8 @@ beforeAll(async () => {
   });
   const { startServer } = await import('../../src/server.js');
   const { Llm } = await import('../../src/ai/llm.js');
-  const server = await startServer({ port: 0, llm: new Llm({ providers: [] }) });
+  const server = await startServer({ port: 0, llm: new Llm({ providers: [] }), transcriber: { available: true, text: async (audio, type, names) => `${audio} ${type} ${names[0]}` } });
+  base = `http://localhost:${server.port}`;
   api = contractClient(`http://localhost:${server.port}`);
   admin = (await api.post('/api/auth/login', { email: 'admin@example.com', password: 'admin-password' })).body.token;
   stop = async () => { await server.close(); await mongo.stop(); };
@@ -32,6 +34,16 @@ async function score(id, input) {
   const { latestSeq } = await get(id);
   return api.post(`/api/matches/${id}/score`, { after: latestSeq, strikerId: '1-1', nonStrikerId: '1-2', bowlerId: '2-1', ...input }, admin);
 }
+
+describe('voice questions', () => {
+  const speak = (id, type, body) => fetch(`${base}/api/matches/${id}/voice`, { method: 'POST', headers: { 'content-type': type }, body });
+  it('turns a recording into text and refuses anything else', async () => {
+    const { id } = await create();
+    expect(await (await speak(id, 'audio/webm;codecs=opus', 'sound')).json()).toEqual({ text: 'sound audio/webm;codecs=opus Aman Test' });
+    expect((await speak(id, 'application/json', '{"a":1}')).status).toBe(400);
+    expect((await speak(id, 'audio/webm', 'x'.repeat(600_000))).status).toBe(413);
+  });
+});
 
 describe('operator access', () => {
   it('is for admins only', async () => {

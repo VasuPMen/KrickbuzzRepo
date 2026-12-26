@@ -7,7 +7,7 @@ const PAGE = 60;
 
 const BallRow = memo(function BallRow({ ball }) {
   return (
-    <li className={`ball-row ${ball.wicket ? 'is-wicket' : ''}`}>
+    <li className={`ball-row ${ball.wicket ? 'is-wicket' : ball.boundary === 6 ? 'is-six' : ball.boundary === 4 ? 'is-four' : ''}`}>
       <span className="ball-no">{ball.label}</span>
       <BallMark label={ballLabel(ball)} large />
       <div>
@@ -65,7 +65,7 @@ export function Feed({ balls, game, summaries, status }) {
         const over = inn?.overs[last.over];
         const summary = last.inningsComplete && summaries.find((s) => s.game === last.game && s.innings === last.innings);
         return (
-          <section key={key}>
+          <section key={key} className="over">
             {summary && <SummaryCard summary={summary} team={name(last.battingTeam)} />}
             <h3 className="over-head">
               <span>Over {last.over + 1}</span>

@@ -2,6 +2,8 @@ import { forwardRef } from 'react';
 import { currentInnings, formatOvers, scoreOf } from '@krikbuzz/shared';
 import { startTime } from '../lib/when.js';
 import { BallMark } from './BallMark.jsx';
+import { Crest } from './Crest.jsx';
+import { Stadium } from './Stadium.jsx';
 
 /** Digits on hanging plates. A changed digit gets a new key, so only that plate turns over. */
 function Plates({ value, label, size = '' }) {
@@ -19,11 +21,13 @@ function Plates({ value, label, size = '' }) {
   );
 }
 
-export const Scoreboard = forwardRef(function Scoreboard({ match, game, connection, viewers, compact, children }, ref) {
+export const Scoreboard = forwardRef(function Scoreboard({ match, game, connection, viewers, compact, bleed, children }, ref) {
   const inn = currentInnings(game);
   const live = match.status === 'live';
   return (
-    <section className={`board ${compact ? 'compact' : ''}`} ref={ref} aria-label="Scoreboard">
+    <section className={`board ${compact ? 'compact' : ''} ${bleed ? 'bleed' : ''}`} ref={ref} aria-label="Scoreboard">
+      <Stadium />
+      <div className="board-in">
       <div className="board-top">
         <p>{match.venue}</p>
         <p className={`state ${connection === 'live' && live ? 'on' : ''}`}>
@@ -31,18 +35,22 @@ export const Scoreboard = forwardRef(function Scoreboard({ match, game, connecti
           {connection === 'live' && viewers > 0 && <span> · {viewers.toLocaleString('en-IN')} watching</span>}
         </p>
       </div>
-      {inn ? <Innings game={game} inn={inn} abandoned={match.abandoned} /> : (
+      {inn ? <Innings game={game} inn={inn} abandoned={match.abandoned} alerts={children} /> : (
         <div className="board-empty">
+          <div className="versus">
+            {game.teams.map((t, i) => <span key={t.id}>{i === 1 && <i>v</i>}<Crest teams={game.teams} id={t.id} size={56} /></span>)}
+          </div>
           <h1>{match.title}</h1>
           <p>{match.toss ? `${match.toss}. ` : ''}{live ? 'The first ball is on its way.' : match.abandoned ? 'Match abandoned, no result.' : match.startsAt ? `Starts ${startTime(match.startsAt)}.` : 'This match has not started yet.'}</p>
         </div>
       )}
-      {children}
+      {!inn && children}
+      </div>
     </section>
   );
 });
 
-function Innings({ game, inn, abandoned }) {
+function Innings({ game, inn, abandoned, alerts }) {
   const score = scoreOf(inn, game.oversPerInnings);
   const team = game.teams.find((t) => t.id === inn.battingTeam);
   const other = game.teams.find((t) => t.id === inn.bowlingTeam);
@@ -60,8 +68,9 @@ function Innings({ game, inn, abandoned }) {
   else line = `v ${other.name}, first innings`;
 
   return (
-    <>
-      <h1 className="batting-team">{team.name}</h1>
+    <div className="zones">
+      <div className="zone score">
+      <h1 className="batting-team"><Crest teams={game.teams} id={team.id} /> {team.name}</h1>
       <div className="figures">
         <Plates value={`${inn.runs}/${inn.wickets}`} label={`${inn.runs} for ${inn.wickets}`} />
         <div className="overs">
@@ -76,6 +85,8 @@ function Innings({ game, inn, abandoned }) {
         {first && <div><dt>{other.short}</dt><dd>{first.runs}/{first.wickets}</dd></div>}
         {inn.freeHit && !inn.complete && <div className="free-hit"><dt>Next ball</dt><dd>Free hit</dd></div>}
       </dl>
+      </div>
+      <div className="zone now">
       {!inn.complete && (
         <div className="middle">
           <ul aria-label="At the crease">
@@ -95,7 +106,9 @@ function Innings({ game, inn, abandoned }) {
         </div>
       )}
       {over && <ThisOver over={over} complete={!inn.overInProgress} />}
-    </>
+      {alerts}
+      </div>
+    </div>
   );
 }
 

@@ -31,10 +31,10 @@ export async function api(path, { method = 'GET', body, timeoutMs = 15000 } = {}
     res = await fetch(`/api${path}`, {
       method,
       headers: {
-        ...(body ? { 'content-type': 'application/json' } : {}),
+        ...(body ? { 'content-type': body instanceof Blob ? body.type : 'application/json' } : {}),
         ...(token ? { authorization: `Bearer ${token}` } : {}),
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body: body && !(body instanceof Blob) ? JSON.stringify(body) : body,
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {

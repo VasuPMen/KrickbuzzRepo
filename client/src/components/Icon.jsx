@@ -8,6 +8,8 @@ const PATHS = {
   sound: 'M4 10v4h4l5 4V6L8 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',
   mute: 'M4 10v4h4l5 4V6L8 10zM17 10l4 4M21 10l-4 4',
   bell: 'M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 21h4',
+  back: 'M20 12H5M11 5l-7 7 7 7',
+  logout: 'M10 4H5v16h5M15 8l4 4-4 4M19 12H10',
   send: 'M4 12h15M13 6l6 6-6 6',
 };
 

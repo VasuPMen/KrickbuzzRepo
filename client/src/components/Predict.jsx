@@ -177,7 +177,7 @@ export function Leaderboard({ matchId, live, resync, game, loop, empty = 'Nobody
         <ol>
           {rows.filter((r, i) => i < TOP || r.userId === user?.id).map((r) => (
             <li key={r.userId} className={r.userId === user?.id ? 'me' : ''}>
-              <span className="rank">{r.rank}</span>
+              <span className={`rank ${r.points ? { 1: 'gold', 2: 'silver', 3: 'bronze' }[r.rank] || '' : ''}`}>{r.rank}</span>
               <span>{r.name}{r.userId === user?.id && ' (you)'}<small>{r.correct} of {r.predictions} spot on</small></span>
               <b>{r.points}</b>
             </li>

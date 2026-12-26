@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Bowled, Stadium } from '../components/Stadium.jsx';
 import { useAuth } from '../lib/auth.jsx';
 import { useTitle } from '../lib/hooks.js';
 
@@ -38,7 +39,12 @@ export function AuthPage({ mode }) {
   };
 
   return (
-    <main id="main" className="page narrow auth">
+    <main id="main" className="auth">
+      <div className="auth-scene">
+        <Stadium />
+        <Bowled />
+      </div>
+      <div className="auth-form">
       <h1>{signup ? 'Sign up' : 'Log in'}</h1>
       <p className="muted">Predict each over, climb the leaderboard and join the chat.</p>
       <form onSubmit={onSubmit}>
@@ -50,12 +56,13 @@ export function AuthPage({ mode }) {
           {signup && <small>At least 6 characters</small>}
         </div>
         {error && <p id="auth-error" className="error" role="alert">{error}</p>}
-        <button type="submit" className="button" disabled={busy}>{signup ? 'Sign up' : 'Log in'}</button>
+        <button type="submit" className="button wide" disabled={busy}>{signup ? 'Sign up' : 'Log in'}</button>
       </form>
       <p>
         {signup ? 'Already have an account? ' : 'New here? '}
         <Link to={signup ? '/login' : '/signup'} state={state}>{signup ? 'Log in' : 'Sign up'}</Link>
       </p>
+      </div>
     </main>
   );
 }
