@@ -69,6 +69,19 @@ export function locallyAbusive(text) {
   return [plain, closed].some((t) => SQUEEZED.test(t.replace(/(.)\1+/g, '$1')));
 }
 
+// Real names that the chat filter would refuse. The second kind only counts with a longer name beside it.
+const REAL_NAMES = /\b(?:kamini|bhadwal)\b/g;
+const REAL_WITH_SURNAME = /\b(?:lund|sala|dick|mc|bc|m c|b c)\b(?= (?!head\b|face\b)[a-z]{3,})/g;
+// In a name, abuse is often joined to other letters: "KingChutiya", "xXfuckXx".
+const JOINED = /fuck|chutiy|madarchod|bh?en?chod|behenchod|bhosdi|asshole|bitch|nigger|faggot/;
+
+/** Names show in the chat and on the leaderboard, so they follow the same rules. */
+export function abusiveName(name) {
+  const plain = normalise(name);
+  return JOINED.test(plain.replaceAll(' ', ''))
+    || locallyAbusive(/^[\x20-\x7e]*$/.test(name) && !/[*#]/.test(name) ? plain.replace(REAL_NAMES, ' ').replace(REAL_WITH_SURNAME, ' ') : name);
+}
+
 const SYSTEM = `You moderate the public chat of a live cricket match. Decide whether one message must be blocked.
 Block: abuse or insults aimed at a person or group, slurs, hate, threats, sexual content, encouragement of self-harm, sharing private details, scams and betting spam. Any language, including Hinglish, romanised or native-script Hindi, Gujarati, Marathi, Punjabi, Bengali, Tamil and Telugu. Swear words are blocked even when misspelt, shortened ("mc", "bsdk") or disguised with symbols.
 Allow: banter, strong opinions on play ("what a terrible shot"), disappointment, slang, emoji, cricket terms such as "kill the game", "ball", "maiden", "duck", "leg", "chakka" (a six), "catch chhod diya" (dropped a catch). Scores and plain numbers of any length are normal: a number on its own is not a private detail.

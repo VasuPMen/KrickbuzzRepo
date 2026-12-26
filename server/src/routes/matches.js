@@ -7,7 +7,7 @@ import { AUDIO_TYPES } from '../ai/transcribe.js';
 import { FORCED_EVENTS } from '../engine/bowlBall.js';
 import { DEMO_MATCH, teamsOf } from '../engine/teams.js';
 import { HttpError } from '../errors.js';
-import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js';
+import { clientIp, optionalAuth, requireAuth, requireRole } from '../middleware/auth.js';
 import { Ball, ChatMessage, InningsSummary, Match } from '../models.js';
 import { leaderboard, myPredictions, placePrediction } from '../services/predictions.js';
 import { listQuestions, placeAnswer } from '../services/questions.js';
@@ -228,7 +228,7 @@ export function matchRoutes({ hub, bus, limiter, llm, transcriber, activity, ope
     const question = typeof req.body.question === 'string' ? req.body.question.trim() : '';
     if (!question) throw new HttpError(400, 'EMPTY_QUESTION', 'Ask a question first.');
     if (question.length > 300) throw new HttpError(400, 'QUESTION_TOO_LONG', 'Keep questions under 300 characters.');
-    const slot = await limiter.take(`ask:${req.user?._id || req.ip}`, 20, 60_000);
+    const slot = await limiter.take(`ask:${req.user?._id || clientIp(req)}`, 20, 60_000);
     if (!slot.ok) {
       res.set('Retry-After', String(Math.ceil(slot.retryAfterMs / 1000)));
       throw new HttpError(429, 'RATE_LIMITED', 'That is a lot of questions. Wait a moment and ask again.');
@@ -242,7 +242,7 @@ export function matchRoutes({ hub, bus, limiter, llm, transcriber, activity, ope
 
   // A recorded question in, its words out. The client then asks them like a typed question.
   router.post('/:id/voice', optionalAuth, async (req, res, next) => {
-    const slot = await limiter.take(`voice:${req.user?._id || req.ip}`, 10, 60_000);
+    const slot = await limiter.take(`voice:${req.user?._id || clientIp(req)}`, 10, 60_000);
     if (!slot.ok) {
       res.set('Retry-After', String(Math.ceil(slot.retryAfterMs / 1000)));
       throw new HttpError(429, 'RATE_LIMITED', 'That is a lot of questions. Wait a moment and ask again.');
@@ -269,7 +269,7 @@ export function matchRoutes({ hub, bus, limiter, llm, transcriber, activity, ope
 
   // --- wicket notifications ---
   router.post('/:id/push', async (req, res) => {
-    const slot = await limiter.take(`push:${req.ip}`, 30, 60_000);
+    const slot = await limiter.take(`push:${clientIp(req)}`, 30, 60_000);
     if (!slot.ok) throw new HttpError(429, 'RATE_LIMITED', 'Try again in a minute.');
     await subscribe(req.params.id, req.body.subscription);
     res.status(201).json({ ok: true });

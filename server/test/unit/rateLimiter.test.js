@@ -14,3 +14,12 @@ it('allows 5 in any 10 seconds, sliding, per key', async () => {
   expect((await take()).ok).toBe(false);
   limiter.close();
 });
+
+it('can take back an attempt that should not count', async () => {
+  const limiter = new RateLimiter({ now: () => 0 });
+  for (let i = 0; i < 20; i += 1) (await limiter.take('login', 2, 1000)).undo();
+  await limiter.take('login', 2, 1000);
+  expect((await limiter.take('login', 2, 1000)).ok).toBe(true);
+  expect((await limiter.take('login', 2, 1000)).ok).toBe(false);
+  limiter.close();
+});

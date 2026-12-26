@@ -51,6 +51,7 @@ const CLAIMS = [
   [/\b(fifer|five[- ]?for|haul)\b/i, ['haul']],
   [/\bmaiden\b/i, ['maiden']],
   [/\bduck\b/i, ['duck']],
+  [/\bretire/i, ['retired']],
   [/\bpartnership\b/i, ['stand']],
   [/\b(won|victory)\b/i, ['result']],
 ];
@@ -61,7 +62,7 @@ function claimsTooMuch(text, moments = []) {
 }
 
 const ON_HAT_TRICK = /\bon a hat[- ]?trick|\bhat[- ]?trick (ball|chance)/i;
-const SAID = { onhat: new RegExp(`${ON_HAT_TRICK.source}|\\b2 wickets in 2 balls`, 'i'), result: /\b(won|wins?|victory|tied?)\b/i, hat: /\bhat[- ]?trick/i, maiden: /\bmaiden\b/i, duck: /\bduck\b/i };
+const SAID = { onhat: new RegExp(`${ON_HAT_TRICK.source}|\\b2 wickets in 2 balls`, 'i'), result: /\b(won|wins?|victory|tied?)\b/i, hat: /\bhat[- ]?trick/i, maiden: /\bmaiden\b/i, duck: /\bduck\b/i, retired: /\bretire/i, change: /\btakes? over|\bfinish|\breplace/i };
 
 /** Whether a line tells fans about this moment. The team score does not count as a player's number. */
 function says(text, moment) {
@@ -173,7 +174,10 @@ export class CommentaryQueue {
   /** One request for the balls of one match. Resolves to the lines that passed the guard, by seq. */
   async ask(balls) {
     const good = new Map();
-    const names = balls.flatMap((b) => [b.striker, b.nonStriker, b.bowler, b.wicket?.playerOut].filter(Boolean).map((p) => p.name));
+    const names = balls.flatMap((b) => [
+      ...[b.striker, b.nonStriker, b.bowler, b.wicket?.playerOut].filter(Boolean).map((p) => p.name),
+      ...(b.moments || []).filter((m) => m.kind === 'retired' || m.kind === 'change').map((m) => m.who),
+    ]);
     const reply = await this.llm.json({
       system: SYSTEM,
       user: balls.map(ballFacts).join('\n'),

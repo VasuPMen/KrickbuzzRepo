@@ -554,6 +554,11 @@ legend { margin-bottom: 10px; padding: 0; font: 700 1.4rem/1.2 var(--num); }
 .pad .banner { margin: 0; }
 .pad > .button { justify-self: start; }
 .who-plays { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
+.seat { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; }
+.seat .link { font-size: .85rem; }
+.off-hurt { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 14px; border-radius: var(--r-s); background: var(--sunken); }
+.off-hurt span { flex: 1 1 180px; }
+.off-hurt .button { padding: 8px 14px; }
 .who-plays .button { padding: 8px 12px; }
 .fixed { display: flex; align-items: center; min-height: 48px; padding: 6px 14px; border-radius: var(--r-s); background: var(--sunken); font-weight: 600; line-height: 1.2; }
 .extras { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }

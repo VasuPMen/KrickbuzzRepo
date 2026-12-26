@@ -52,6 +52,44 @@ describe('match details', () => {
   });
 });
 
+describe('injuries', () => {
+  it('replaces a batter who retires hurt, who is not out and can come back', () => {
+    let s = run([{ runs: 4 }, { strikerId: C, retired: [A], runs: 2 }]);
+    let inn = currentInnings(s);
+    expect(inn.batting.map((b) => [b.id, b.status, b.runs])).toEqual([[A, 'retired', 4], [B, 'batting', 0], [C, 'batting', 2], [D, 'yet', 0]]);
+    expect(inn).toMatchObject({ wickets: 0, runs: 6, partnership: { runs: 2, balls: 1 }, stands: [{ runs: 4, pair: ['Amit Rao', 'Bala K.'] }] });
+    expect(s.lastBall.moments).toContainEqual(expect.objectContaining({ kind: 'retired', text: 'Amit Rao has retired hurt on 4.' }));
+    s = run([{ wicket: { kind: 'bowled' } }, { strikerId: A, runs: 1 }], s);
+    inn = currentInnings(s);
+    expect(inn.batting.map((b) => [b.id, b.status, b.runs])).toEqual([[A, 'batting', 5], [B, 'batting', 0], [C, 'out', 2], [D, 'yet', 0]]);
+  });
+
+  it('shows the change to fans before the next ball', () => {
+    const s = run([{ runs: 4 }]);
+    const inn = currentInnings(previewLineUp(s, { after: 1, battingTeam: 'RL', strikerId: null, nonStrikerId: B, bowlerId: E, retired: [A] }));
+    expect(inn.batting[0].status).toBe('retired');
+    expect(inn.striker).toBeNull();
+    expect(currentInnings(s).batting[0].status).toBe('batting');
+  });
+
+  it('lets another bowler finish an over, with figures for each and no maiden', () => {
+    const s = run([{ runs: 0 }, { runs: 0 }, { runs: 0, bowlerId: F, changeBowler: true }, ...Array(3).fill({ runs: 0, bowlerId: F })]);
+    const inn = currentInnings(s);
+    expect(inn.bowling.map((b) => [b.id, b.balls, b.maidens])).toEqual([[E, 2, 0], [F, 4, 0]]);
+    expect(inn.overs[0]).toMatchObject({ bowlerName: 'Esha Shah and Farid Ali', bowlers: [E, F] });
+    // Neither may bowl in the next over.
+    for (const bowlerId of [E, F]) expect(() => play(s, { strikerId: B, nonStrikerId: A, bowlerId })).toThrow(/two overs in a row/);
+    const next = run([{ runs: 0, bowlerId: G }], s);
+    for (const bowlerId of [E, F]) expect(() => play(next, { strikerId: B, nonStrikerId: A, bowlerId, changeBowler: true })).toThrow(/this over or the one before/);
+  });
+
+  it.each([
+    ['retiring someone who is not in', { retired: [C] }, /at the crease/],
+    ['retiring without a replacement', { retired: [A] }, /who comes in/],
+    ['a replacement without the retirement', { strikerId: C }, /must stay in/],
+  ])('refuses %s', (name, input, message) => expect(() => play(run([{ runs: 4 }]), input)).toThrow(message));
+});
+
 describe('scoring by hand', () => {
   it('uses the chosen openers and lists batters in the order they came in', () => {
     const s = run([{ strikerId: C, nonStrikerId: A, runs: 1 }, { wicket: { kind: 'bowled' } }, { strikerId: D, nonStrikerId: C, runs: 4 }]);

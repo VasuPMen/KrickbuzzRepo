@@ -43,5 +43,23 @@ export async function verifyPassword(password, stored) {
 /** True for a hash made with an older method: replace it at the next successful login. */
 export const isOutdated = (stored) => !stored.startsWith(`${PREFERRED}$`);
 
+// What attackers try first. Digits and symbols added at the end do not make these safe.
+const COMMON = new Set(`password passwort passw pass qwerty qwertyuiop qwer asdf asdfgh asdfghjkl zxcvbnm qazwsx abc abcd abcdef abcdefgh aaaaaaaa admin administrator root user
+  guest test testing login welcome letmein iloveyou monkey dragon sunshine princess football baseball superman batman master shadow secret changeme default hello india bharat mumbai
+  delhi gujarat cricket cricbuzz krikbuzz krickbuzz ipl kohli virat viratkohli dhoni msdhoni sachin tendulkar rohit rohitsharma bumrah krishna ganesh jaishreeram mahadev`.split(/\s+/));
+
+/** Why a new password is too easy to guess, or null. A long one passes whatever it is made of. */
+export function weakness(password, { email = '', name = '' } = {}) {
+  if (password.length < 8) return 'Use a password of at least 8 characters.';
+  if (new Set(password).size < 4) return 'That password is too easy to guess. Use more different characters.';
+  if (/^\d+$/.test(password)) return 'That password is too easy to guess. Do not use only numbers.';
+  if (password.length >= 15) return null;
+  const letters = (text) => text.toLowerCase().replace(/[^\p{L}\p{M}]/gu, '');
+  const plain = password.toLowerCase().replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '').replace(/[@430$1!]/g, (c) => ({ '@': 'a', 4: 'a', 3: 'e', 0: 'o', $: 's', 1: 'i', '!': 'i' }[c]));
+  if (COMMON.has(plain) || COMMON.has(plain.replace(/\W|_/g, ''))) return 'That password is too common. Choose one that is harder to guess.';
+  if ([letters(email.split('@')[0]), letters(name)].some((own) => own.length >= 3 && own === letters(password))) return 'Do not use your own name or email as the password.';
+  return null;
+}
+
 /** Verified against when the email is unknown, so timing does not reveal who has an account. */
 export const DUMMY_HASH = await hashPassword(randomBytes(16).toString('hex'));

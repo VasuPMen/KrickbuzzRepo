@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hashPassword, isOutdated, verifyPassword } from '../../src/services/passwords.js';
+import { hashPassword, isOutdated, verifyPassword, weakness } from '../../src/services/passwords.js';
 
 describe('passwords', () => {
   it('accepts only the right password, and salts every hash', async () => {
@@ -22,4 +22,10 @@ describe('passwords', () => {
     await expect(verifyPassword('x', 'nonsense$AAAA$AAAA')).rejects.toThrow();
     expect(await verifyPassword('ok-password', await hashPassword('ok-password'))).toBe(true);
   });
+});
+
+describe('new passwords', () => {
+  const who = { email: 'asha.patel@example.com', name: 'Asha Patel' };
+  it.each(['short1!', '12345678', '9876543210', 'aaaaaaaa', 'Password123', 'P@ssw0rd!', 'cricket2026', 'Qwerty@123', 'virat_kohli18', 'admin1234', 'AshaPatel99', 'asha.patel1'])('refuses %s', (p) => expect(weakness(p, who)).toBeTruthy());
+  it.each(['correct-horse', 'mango river 42', 'Tr7#kPq9', 'neelkamal-tea', 'my cricket bat is blue', 'पानीपूरी-चाय'])('accepts %s', (p) => expect(weakness(p, who)).toBeNull());
 });

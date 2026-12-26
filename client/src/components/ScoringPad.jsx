@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ballLabel, currentInnings, formatOvers } from '@krikbuzz/shared';
+import { ballLabel, currentInnings, formatOvers, whoCanBowl } from '@krikbuzz/shared';
 import { api } from '../lib/api.js';
 
 const EXTRAS = [[null, 'Off the bat'], ['wide', 'Wide'], ['noball', 'No-ball'], ['bye', 'Bye'], ['legbye', 'Leg-bye']];
@@ -23,15 +23,18 @@ function lineUp(match, game) {
     inn,
     batting,
     bowling,
-    waiting: inn ? inn.batting.filter((b) => b.status === 'yet') : batting.players,
-    bowlers: bowling.players.filter((p) => p.id !== inn?.lastBowler),
+    waiting: inn ? inn.batting.filter((b) => b.status === 'yet' || b.status === 'retired') : batting.players,
+    bowlers: whoCanBowl(inn, bowling.players),
+    standIns: inn?.overInProgress ? whoCanBowl(inn, bowling.players, true) : [],
   };
 }
 
 export function ScoringPad({ match, game, online, notify }) {
-  const { inn, batting, bowling, waiting, bowlers } = lineUp(match, game);
+  const { inn, batting, bowling, waiting, bowlers, standIns } = lineUp(match, game);
   const [ends, setEnds] = useState({ striker: '', nonStriker: '' });
   const [bowlerId, setBowlerId] = useState('');
+  const [retired, setRetired] = useState([]); // gone off hurt since the last ball
+  const [changeBowler, setChangeBowler] = useState(false);
   const [extra, setExtra] = useState(null);
   const [wicket, setWicket] = useState(null); // null: closed
   const [sending, setSending] = useState(null); // the seq we expect to see next
@@ -40,8 +43,12 @@ export function ScoringPad({ match, game, online, notify }) {
   useEffect(() => {
     // Choices already made for this ball survive a page reload.
     const chosen = match.lineup?.after === game.lastSeq ? match.lineup : null;
-    setEnds({ striker: chosen?.strikerId || inn?.striker || '', nonStriker: chosen?.nonStrikerId || inn?.nonStriker || '' });
-    setBowlerId(inn?.overInProgress ? inn.overs[inn.overs.length - 1].bowler : chosen?.bowlerId || '');
+    const still = (id) => (id && !chosen?.retired?.includes(id) ? id : '');
+    setEnds({ striker: chosen?.strikerId || still(inn?.striker), nonStriker: chosen?.nonStrikerId || still(inn?.nonStriker) });
+    setRetired(chosen?.retired || []);
+    setChangeBowler(Boolean(chosen?.changeBowler));
+    if (chosen?.changeBowler) setBowlerId(chosen.bowlerId || '');
+    else setBowlerId(inn?.overInProgress ? inn.overs[inn.overs.length - 1].bowler : chosen?.bowlerId || '');
     setExtra(null);
     setWicket(null);
     setSending(null);
@@ -50,10 +57,12 @@ export function ScoringPad({ match, game, online, notify }) {
   /** Fans see each choice at once. Sent one after another, so the last choice is the one that stays. */
   const queue = useRef(Promise.resolve());
   const choose = (change) => {
-    const next = { ...ends, bowlerId, ...change };
+    const next = { ...ends, bowlerId, retired, changeBowler, ...change };
     setEnds({ striker: next.striker, nonStriker: next.nonStriker });
     setBowlerId(next.bowlerId);
-    const body = { after: game.lastSeq, strikerId: next.striker, nonStrikerId: next.nonStriker, bowlerId: next.bowlerId };
+    setRetired(next.retired);
+    setChangeBowler(next.changeBowler);
+    const body = { after: game.lastSeq, strikerId: next.striker, nonStrikerId: next.nonStriker, bowlerId: next.bowlerId, retired: next.retired, changeBowler: next.changeBowler };
     queue.current = queue.current.then(() => api(`/matches/${match.id}/lineup`, { method: 'POST', body })).catch((err) => {
       // Overtaken by the ball itself: nothing is wrong, fans already have it.
       if (err.code !== 'OUT_OF_DATE') notify(err.message, 'bad');
@@ -77,7 +86,7 @@ export function ScoringPad({ match, game, online, notify }) {
     }
   };
   const score = (runs, out = null) => send('score', {
-    after: game.lastSeq, strikerId: ends.striker, nonStrikerId: ends.nonStriker, bowlerId, runs, extra, wicket: out,
+    after: game.lastSeq, strikerId: ends.striker, nonStrikerId: ends.nonStriker, bowlerId, runs, extra, wicket: out, retired, changeBowler,
   });
 
   const last = game.lastBall;
@@ -88,15 +97,33 @@ export function ScoringPad({ match, game, online, notify }) {
     return extra !== 'wide' || k === 'stumped' || k === 'hit wicket';
   });
 
+  const staying = inn ? [inn.striker, inn.nonStriker].filter((id) => id && !retired.includes(id)) : [];
+  const overBowler = inn?.overInProgress ? inn.overs.at(-1).bowler : null;
+  const comeBack = (id) => {
+    const free = ['striker', 'nonStriker'].filter((end) => !staying.includes(ends[end]));
+    const own = inn.striker === id ? 'striker' : 'nonStriker';
+    choose({ retired: retired.filter((r) => r !== id), [free.includes(own) ? own : free[0]]: id });
+  };
+
+  // Went off hurt earlier, and not chosen to come back in yet.
+  const offHurt = inn ? inn.batting.filter((b) => b.status === 'retired' && !Object.values(ends).includes(b.id)) : [];
+  const places = ['striker', 'nonStriker'].filter((end) => !staying.includes(ends[end]));
+  const place = places.find((end) => !ends[end]) || places[0];
+
   const chooser = (end, label) => (
     <div>
-      <label htmlFor={end}>{label}</label>
-      {inn && ends[end] && [inn.striker, inn.nonStriker].includes(ends[end])
+      <div className="seat">
+        <label htmlFor={end}>{label}</label>
+        {staying.includes(ends[end]) && waiting.length > retired.length && (
+          <button type="button" className="link" disabled={locked} aria-label={`${nameOf(ends[end])} retired hurt`} onClick={() => choose({ retired: [...retired, ends[end]], [end]: '' })}>Retired hurt</button>
+        )}
+      </div>
+      {staying.includes(ends[end])
         ? <p className="fixed" id={end}>{nameOf(ends[end])}</p>
         : (
           <select id={end} value={ends[end]} disabled={locked} onChange={(e) => choose({ [end]: e.target.value })}>
             <option value="">Choose batter</option>
-            {waiting.map((p) => <option key={p.id} value={p.id} disabled={Object.values(ends).includes(p.id) && ends[end] !== p.id}>{p.name}</option>)}
+            {waiting.map((p) => <option key={p.id} value={p.id} disabled={Object.values(ends).includes(p.id) && ends[end] !== p.id}>{p.name}{p.status === 'retired' ? ' (retired hurt)' : ''}</option>)}
           </select>
         )}
     </div>
@@ -109,13 +136,17 @@ export function ScoringPad({ match, game, online, notify }) {
         {chooser('striker', 'On strike')}
         {chooser('nonStriker', 'Other end')}
         <div className="bowling">
-          <label htmlFor="bowler">Bowler</label>
-          {inn?.overInProgress
+          <div className="seat">
+            <label htmlFor="bowler">Bowler</label>
+            {overBowler && !changeBowler && standIns.length > 0 && <button type="button" className="link" disabled={locked} onClick={() => choose({ changeBowler: true, bowlerId: '' })}>Change bowler</button>}
+            {changeBowler && <button type="button" className="link" disabled={locked} onClick={() => choose({ changeBowler: false, bowlerId: overBowler })}>Keep {nameOf(overBowler)}</button>}
+          </div>
+          {overBowler && !changeBowler
             ? <p className="fixed" id="bowler">{nameOf(bowlerId)}</p>
             : (
               <select id="bowler" value={bowlerId} disabled={locked} onChange={(e) => choose({ bowlerId: e.target.value })}>
                 <option value="">Choose bowler</option>
-                {bowlers.map((p) => {
+                {(changeBowler ? standIns : bowlers).map((p) => {
                   const spell = inn?.bowling.find((b) => b.id === p.id);
                   return <option key={p.id} value={p.id}>{p.name}{spell ? ` (${formatOvers(spell.balls)} overs)` : ''}</option>;
                 })}
@@ -124,6 +155,15 @@ export function ScoringPad({ match, game, online, notify }) {
         </div>
         <button type="button" className="button ghost" disabled={locked || !ends.striker || !ends.nonStriker} onClick={() => choose({ striker: ends.nonStriker, nonStriker: ends.striker })}>Swap ends</button>
       </div>
+      {offHurt.map((b) => (
+        <div key={b.id} className="off-hurt">
+          <span><b>{b.name}</b> is off hurt on {b.runs} ({b.balls}).{!place && ' You can bring them back when a batter is out or retires hurt.'}</span>
+          {place && <button type="button" className="button ghost" disabled={locked} aria-label={`Bring back ${b.name}`} onClick={() => choose({ [place]: b.id })}>Bring back</button>}
+        </div>
+      ))}
+      {retired.map((id) => (
+        <p key={id} className="hint">{nameOf(id)} retired hurt. <button type="button" className="link" disabled={locked} onClick={() => comeBack(id)}>Cancel</button></p>
+      ))}
 
       <div className="extras" role="group" aria-label="Kind of ball">
         {EXTRAS.map(([value, label]) => (

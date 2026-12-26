@@ -205,15 +205,16 @@ export class Operator {
    * Show fans the next batter or bowler as soon as they are chosen. Needs no lock: a choice names
    * the ball it follows, so one that arrives late is simply out of date.
    */
-  async lineUp(matchId, { after, strikerId, nonStrikerId, bowlerId }) {
+  async lineUp(matchId, { after, strikerId, nonStrikerId, bowlerId, retired = [], changeBowler = false }) {
     const match = await Match.findById(matchId).lean();
     if (!match?.manual) conflict('NOT_MANUAL', 'This match is not scored by an operator.');
     this.assertPlaying(match);
     const state = await this.state(match);
     if (after !== state.lastSeq) conflict('OUT_OF_DATE', 'The score has moved on.');
-    const { batting, striker, nonStriker, bowler } = readLineUp(state, { battingFirst: match.battingFirst, strikerId, nonStrikerId, bowlerId }, { partial: true });
+    const { batting, striker, nonStriker, bowler } = readLineUp(state, { battingFirst: match.battingFirst, strikerId, nonStrikerId, bowlerId, retired, changeBowler }, { partial: true });
     const lineup = {
       after, rev: match.rev, battingTeam: batting.id, strikerId: striker?.id ?? null, nonStrikerId: nonStriker?.id ?? null, bowlerId: bowler?.id ?? null,
+      retired, changeBowler: changeBowler === true,
     };
     await Match.updateOne({ _id: matchId, rev: match.rev }, { $set: { lineup } });
     this.bus.publish({ type: 'lineup', matchId, lineup });

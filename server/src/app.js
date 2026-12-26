@@ -64,6 +64,7 @@ export function createApp(deps) {
   app.use((err, req, res, next) => {
     if (res.headersSent) { res.destroy(); return; }
     if (err instanceof HttpError) {
+      if (err.extra?.retryAfterMs) res.set('Retry-After', String(Math.ceil(err.extra.retryAfterMs / 1000)));
       res.status(err.status).json({ error: { code: err.code, message: err.message, ...err.extra } });
     } else if (err.type === 'entity.parse.failed') {
       res.status(400).json({ error: { code: 'BAD_JSON', message: 'The request body is not valid JSON.' } });

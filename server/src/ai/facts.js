@@ -26,7 +26,7 @@ export function bowlersOf(state) {
 }
 
 export const describe = {
-  batter: (b) => `${b.name} (${b.team}) ${b.status === 'out' ? 'made' : 'is not out on'} ${plural(b.runs, 'run')} off ${plural(b.balls, 'ball')}, with ${plural(b.fours, 'four')} and ${plural(b.sixes, 'six', 'sixes')}, strike rate ${strikeRate(b.runs, b.balls)}${b.status === 'out' ? `, dismissed ${b.dismissal}` : ''}.`,
+  batter: (b) => `${b.name} (${b.team}) ${{ out: 'made', retired: 'retired hurt on' }[b.status] || 'is not out on'} ${plural(b.runs, 'run')} off ${plural(b.balls, 'ball')}, with ${plural(b.fours, 'four')} and ${plural(b.sixes, 'six', 'sixes')}, strike rate ${strikeRate(b.runs, b.balls)}${b.status === 'out' ? `, dismissed ${b.dismissal}` : ''}.`,
   bowler: (b) => `${b.name} (${b.team}) has bowled ${formatOvers(b.balls)} overs: ${plural(b.wickets, 'wicket')} for ${plural(b.runs, 'run')}, economy ${economy(b.runs, b.balls)}, ${plural(b.dots, 'dot ball')}, ${plural(b.maidens, 'maiden')}.`,
   innings: (state, inn) => `${teamName(state, inn.battingTeam)} ${inn.complete ? 'finished on' : 'are'} ${inn.runs}/${inn.wickets} ${inn.complete ? 'in' : 'after'} ${formatOvers(inn.legalBalls)} overs, a run rate of ${runRate(inn.runs, inn.legalBalls)}.`,
   over: (state, inn, o) => `Over ${o.over + 1} of the ${teamName(state, inn.battingTeam)} innings, bowled by ${o.bowlerName}: ${plural(o.runs, 'run')} and ${plural(o.wickets, 'wicket')} (${o.balls.join(' ').replaceAll('•', '0')}).`,

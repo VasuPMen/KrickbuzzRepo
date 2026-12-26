@@ -298,6 +298,20 @@ describe('a hand-scored match', () => {
     feed.close();
   });
 
+  it('stores a retirement and a change of bowler, shows them first, and takes them back with undo', async () => {
+    const { id } = await create({ oversPerInnings: 2 });
+    await start(id);
+    await score(id, { runs: 2 });
+    const change = { strikerId: '1-3', bowlerId: '2-2', retired: ['1-1'], changeBowler: true };
+    expect((await api.post(`/api/matches/${id}/lineup`, { after: 1, nonStrikerId: '1-2', ...change }, admin)).status).toBe(200);
+    expect((await get(id)).lineup).toMatchObject({ retired: ['1-1'], changeBowler: true, strikerId: '1-3', bowlerId: '2-2' });
+    expect((await score(id, { ...change, runs: 1 })).status).toBe(201);
+    const { balls } = (await api.get(`/api/matches/${id}/balls?since=1`)).body;
+    expect(balls[0]).toMatchObject({ retired: [{ id: '1-1', name: 'Aman Test' }], bowler: { id: '2-2' } });
+    expect((await api.post(`/api/matches/${id}/undo`, { seq: 2 }, admin)).status).toBe(200);
+    expect((await score(id, { runs: 1 })).status).toBe(201); // the first pair and bowler carry on
+  });
+
   it('can be ended without a result, and deleted', async () => {
     const { id } = await create();
     await start(id);

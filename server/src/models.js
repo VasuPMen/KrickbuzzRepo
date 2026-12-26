@@ -9,11 +9,17 @@ const userSchema = new Schema({
   name: { type: String, required: true, trim: true, maxlength: 40 },
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, enum: ['fan', 'admin'], default: 'fan' },
+  sessionsFrom: { type: Date, default: null }, // logins from before this no longer count
 }, { timestamps: true });
 userSchema.methods.toPublic = function toPublic() {
   return { id: String(this._id), email: this.email, name: this.name, role: this.role };
 };
 export const User = model('User', userSchema);
+
+/** Tokens that were logged out, by hash. MongoDB removes each one when it would have expired anyway. */
+const revokedSchema = new Schema({ _id: String, expiresAt: Date }, { versionKey: false });
+revokedSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+export const RevokedToken = model('RevokedToken', revokedSchema);
 
 export const Match = model('Match', new Schema({
   _id: String,
@@ -56,6 +62,7 @@ const ballSchema = new Schema({
   striker: Mixed,
   nonStriker: Mixed,
   bowler: Mixed,
+  retired: { type: Mixed, default: undefined }, // batters who went off hurt just before this ball
   runs: Number,
   batRuns: Number,
   extras: Number,

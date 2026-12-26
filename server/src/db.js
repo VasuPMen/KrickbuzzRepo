@@ -1,8 +1,8 @@
 import mongoose from 'mongoose';
 import { config } from './config.js';
 import { DEMO_MATCH } from './engine/teams.js';
-import { Ball, ChatMessage, InningsSummary, Match, Prediction, PushSubscription, Setting, User } from './models.js';
-import { hashPassword } from './services/passwords.js';
+import { Ball, ChatMessage, InningsSummary, Match, Prediction, PushSubscription, RevokedToken, Setting, User } from './models.js';
+import { hashPassword, verifyPassword, weakness } from './services/passwords.js';
 
 let embedded = null;
 
@@ -18,7 +18,7 @@ export async function connectDb() {
   mongoose.set('strictQuery', true);
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 15000, maxPoolSize: 30, dbName: config.mongoDb });
   // Unique indexes are part of correctness (one ball per seq, one prediction per over), so wait for them.
-  await Promise.all([Ball, ChatMessage, InningsSummary, Match, Prediction, PushSubscription, Setting, User].map((m) => m.init()));
+  await Promise.all([Ball, ChatMessage, InningsSummary, Match, Prediction, PushSubscription, RevokedToken, Setting, User].map((m) => m.init()));
   await seed();
   return uri;
 }
@@ -40,15 +40,19 @@ async function seed() {
   const { email, password } = config.admin;
   if (email && password) {
     const normalised = email.trim().toLowerCase();
-    const existing = await User.findOne({ email: normalised });
+    if (config.production && weakness(password, { email: normalised })) console.warn('[security] ADMIN_PASSWORD is easy to guess: choose a stronger one');
+    const existing = await User.findOne({ email: normalised }).select('+passwordHash');
     if (!existing) {
       await User.create({ email: normalised, name: 'Match Admin', passwordHash: await hashPassword(password), role: 'admin' });
       console.log('[db] admin account created from ADMIN_EMAIL');
-    } else if (existing.role !== 'admin') {
-      // Someone could have signed up with this address first, so the password is reset as well.
+    } else if (existing.role !== 'admin' || !(await verifyPassword(password, existing.passwordHash))) {
+      // Someone signed up with this address first, or ADMIN_PASSWORD was changed, perhaps because the
+      // old one leaked. Either way the setting wins, and everyone using this account is logged out.
       existing.role = 'admin';
       existing.passwordHash = await hashPassword(password);
+      existing.sessionsFrom = new Date();
       await existing.save();
+      console.log('[db] admin account updated from ADMIN_PASSWORD');
     }
   }
 }

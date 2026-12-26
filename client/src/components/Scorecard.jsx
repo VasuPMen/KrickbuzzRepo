@@ -41,7 +41,7 @@ function InningsCard({ inn, teams, batting, bowling }) {
         <tbody>
           {batted.map((b) => (
             <tr key={b.id} className={b.status === 'batting' ? 'in' : ''}>
-              <th scope="row">{b.name}<small>{b.status === 'out' ? b.dismissal : 'not out'}</small></th>
+              <th scope="row">{b.name}<small>{{ out: b.dismissal, retired: 'retired hurt' }[b.status] || 'not out'}</small></th>
               <td><b>{b.runs}</b></td><td>{b.balls}</td><td>{b.fours}</td><td>{b.sixes}</td><td>{strikeRate(b.runs, b.balls).toFixed(1)}</td>
             </tr>
           ))}

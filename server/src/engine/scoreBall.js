@@ -1,4 +1,4 @@
-import { BALLS_PER_OVER, currentInnings, overIndex } from '@krikbuzz/shared';
+import { BALLS_PER_OVER, currentInnings, overIndex, whoCanBowl } from '@krikbuzz/shared';
 import { HttpError } from '../errors.js';
 
 export const EXTRAS = ['wide', 'noball', 'bye', 'legbye'];
@@ -10,8 +10,9 @@ const pub = (p) => ({ id: p.id, name: p.name });
 /**
  * Check the players chosen for the next ball against the state of the match.
  * With `partial`, the operator is still choosing, so anyone may be missing.
+ * `retired`: batters going off hurt. `changeBowler`: the bowler cannot finish the over.
  */
-export function readLineUp(state, { battingFirst, strikerId, nonStrikerId, bowlerId }, { partial = false } = {}) {
+export function readLineUp(state, { battingFirst, strikerId, nonStrikerId, bowlerId, retired = [], changeBowler = false }, { partial = false } = {}) {
   if (state.complete) throw new HttpError(409, 'MATCH_OVER', 'This match is over.');
   let inn = currentInnings(state);
   if (inn?.complete) inn = null;
@@ -27,28 +28,34 @@ export function readLineUp(state, { battingFirst, strikerId, nonStrikerId, bowle
   const striker = choose(batting, strikerId, 'BAD_BATTER', 'Choose the batter on strike.');
   const nonStriker = choose(batting, nonStrikerId, 'BAD_BATTER', 'Choose the batter at the other end.');
   if (striker && striker === nonStriker) bad('BAD_BATTER', 'Choose two different batters.');
+  const wasIn = inn ? [inn.striker, inn.nonStriker].filter(Boolean) : [];
+  if (!Array.isArray(retired) || new Set(retired).size !== retired.length || !retired.every((id) => wasIn.includes(id))) bad('BAD_RETIRED', 'Only a batter at the crease can retire hurt.');
   if (inn) {
     const pair = [striker, nonStriker].filter(Boolean).map((p) => p.id);
-    const atCrease = [inn.striker, inn.nonStriker].filter(Boolean);
+    const atCrease = wasIn.filter((id) => !retired.includes(id));
+    if (pair.some((id) => retired.includes(id))) bad('BAD_BATTER', 'Choose who comes in for the batter who retired hurt.');
     if (!atCrease.every((id) => pair.includes(id))) bad('BAD_BATTER', 'A batter who is not out must stay in.');
     for (const id of pair) {
-      if (!atCrease.includes(id) && inn.batting.find((b) => b.id === id).status !== 'yet') bad('BAD_BATTER', 'That batter is already out.');
+      if (!atCrease.includes(id) && !['yet', 'retired'].includes(inn.batting.find((b) => b.id === id).status)) bad('BAD_BATTER', 'That batter is already out.');
     }
   }
   const bowler = choose(bowling, bowlerId, 'BAD_BOWLER', 'Choose the bowler.');
-  if (bowler && inn?.overInProgress && inn.overs.at(-1).bowler !== bowler.id) bad('BAD_BOWLER', 'The same bowler has to finish the over.');
-  if (bowler && inn && !inn.overInProgress && inn.lastBowler === bowler.id) bad('BAD_BOWLER', 'A bowler cannot bowl two overs in a row.');
-  return { inn, number, batting, bowling, striker, nonStriker, bowler };
+  const change = Boolean(inn?.overInProgress && changeBowler === true && bowler?.id !== inn.overs.at(-1).bowler);
+  if (bowler && !whoCanBowl(inn, bowling.players, change).some((p) => p.id === bowler.id)) {
+    if (change) bad('BAD_BOWLER', 'Choose a bowler who has not bowled in this over or the one before.');
+    bad('BAD_BOWLER', inn.overInProgress ? 'The same bowler has to finish the over.' : 'A bowler cannot bowl two overs in a row.');
+  }
+  return { inn, number, batting, bowling, striker, nonStriker, bowler, retired: retired.map((id) => batting.players.find((p) => p.id === id)) };
 }
 
 /**
  * Turn what the operator entered into a delivery, or refuse it if cricket does not allow it.
  *
- * input: { strikerId, nonStrikerId, bowlerId, runs, extra, wicket: { kind, playerOutId, fielderId } }
+ * input: { strikerId, nonStrikerId, bowlerId, runs, extra, wicket: { kind, playerOutId, fielderId }, retired, changeBowler }
  * `runs` is what the batters ran or hit. The one-run penalty for a wide or no-ball is added here.
  */
 export function scoreBall(state, input) {
-  const { inn, number, batting, bowling, striker, nonStriker, bowler } = readLineUp(state, input);
+  const { inn, number, batting, bowling, striker, nonStriker, bowler, retired } = readLineUp(state, input);
 
   // --- runs ---
   const { runs = 0, extra = null, wicket = null } = input;
@@ -75,6 +82,7 @@ export function scoreBall(state, input) {
     striker: pub(striker),
     nonStriker: pub(nonStriker),
     bowler: pub(bowler),
+    retired: retired.length ? retired.map(pub) : undefined,
     runs: runs + penalty,
     batRuns: offBat ? runs : 0,
     extras: (offBat ? 0 : runs) + penalty,

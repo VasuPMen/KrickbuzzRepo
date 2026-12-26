@@ -52,6 +52,13 @@ export function momentsOf(before, after, ball) {
     else add('out', `${out.name} made ${out.runs} off ${plural(out.balls, 'ball')}.`, { big: out.runs >= 25, who: out.name, nums: [out.runs] });
   }
 
+  for (const p of ball.retired || []) {
+    const hurt = inn.batting.find((b) => b.id === p.id);
+    add('retired', `${p.name} has retired hurt on ${hurt.runs}.`, { who: p.name });
+  }
+  const changed = old?.overInProgress && old.overs.at(-1).bowler !== ball.bowler.id && old.bowling.find((b) => b.id === old.overs.at(-1).bowler);
+  if (changed) add('change', `${bowler.name} takes over from ${changed.name} in the middle of the over.`, { who: changed.name });
+
   if (ball.boundary && (inn.boundaryRun === 3 || inn.boundaryRun === 6)) add('streak', `That is ${inn.boundaryRun} boundaries in a row for ${batting}!`, { nums: [inn.boundaryRun] });
 
   const stand = ball.wicket ? inn.stands.at(-1) : inn.partnership;
@@ -65,8 +72,8 @@ export function momentsOf(before, after, ball) {
   if (total && !inn.complete && !(standMark && stand.runs === inn.runs)) add('team', `${batting} ${inn.runs === total ? 'reach' : 'are past'} ${total}, at ${score} after ${formatOvers(inn.legalBalls)} overs.`, { nums: [total, inn.runs] });
 
   const overDone = ball.legal && inn.legalBalls % 6 === 0;
-  if (overDone && over.conceded === 0) add('maiden', `A ${over.wickets ? 'wicket ' : ''}maiden over from ${bowler.name}!`, { who: bowler.name });
-  else if (overDone && over.runs >= 15) add('over', `${over.runs} runs came from that over by ${bowler.name}.`, { nums: [over.runs] });
+  if (overDone && over.conceded === 0 && over.bowlers.length === 1) add('maiden', `A ${over.wickets ? 'wicket ' : ''}maiden over from ${bowler.name}!`, { who: bowler.name });
+  else if (overDone && over.runs >= 15) add('over', `${over.runs} runs came from that over by ${over.bowlerName}.`, { nums: [over.runs] });
   else if (overDone) add('over', `End of the over: ${plural(over.runs, 'run')} from it.`, { big: false });
 
   if (inn.target !== null && !inn.complete) {

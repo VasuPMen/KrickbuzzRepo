@@ -85,6 +85,11 @@ Questions an operator adds follow the same rules. The database allows one answer
 
 - Passwords are hashed with argon2id on a worker thread, one at a time, so a burst of logins does not stall the feed even on a small CPU. Older scrypt hashes still work and are replaced at the next login.
 - Tokens carry only a user id. The role is read from the database on every request, so removing an admin takes effect at once.
+- In the browser the token is kept in an HttpOnly, Secure, SameSite=Strict cookie, so a script on the page cannot read it, and it is never put in a response the page can see. Changes made with the cookie also need a header that another site cannot send. API clients use a Bearer token instead.
+- Logging out ends the session on the server. Sessions last 7 days for fans and 1 day for admins, and changing `ADMIN_PASSWORD` ends every admin session.
+- Failed logins are limited in three ways: 10 in 15 minutes for one account from one address, 100 in 15 minutes from one address, and 100 an hour for one account from anywhere.
+- Sign-up on the site needs 8 characters and refuses common passwords. The API itself accepts 6, the limit it was published with.
+- Not included: email verification, password reset and two-factor login, which need an email service.
 - Login answers and timing are the same for unknown emails and wrong passwords.
 - Push subscriptions are accepted only for real browser push services, so our server cannot be aimed at private addresses.
 

@@ -1,5 +1,3 @@
-const TOKEN_KEY = 'kb:token';
-
 export const storage = {
   get(key) {
     try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
@@ -12,9 +10,6 @@ export const storage = {
   },
 };
 
-export const getToken = () => storage.get(TOKEN_KEY);
-export const setToken = (token) => (token ? storage.set(TOKEN_KEY, token) : storage.remove(TOKEN_KEY));
-
 export class ApiError extends Error {
   constructor(status, body) {
     super(body?.error?.message || 'Something went wrong. Try again.');
@@ -24,15 +19,15 @@ export class ApiError extends Error {
   }
 }
 
+/** The login is in a cookie that scripts cannot read. The browser sends it, and this header vouches for us. */
 export async function api(path, { method = 'GET', body, timeoutMs = 15000 } = {}) {
-  const token = getToken();
   let res;
   try {
     res = await fetch(`/api${path}`, {
       method,
       headers: {
         ...(body ? { 'content-type': body instanceof Blob ? body.type : 'application/json' } : {}),
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        'x-requested-with': 'krikbuzz',
       },
       body: body && !(body instanceof Blob) ? JSON.stringify(body) : body,
       signal: AbortSignal.timeout(timeoutMs),
@@ -41,6 +36,10 @@ export async function api(path, { method = 'GET', body, timeoutMs = 15000 } = {}
     throw new ApiError(0, { error: { code: 'OFFLINE', message: "Can't reach Krikbuzz. Check your connection and try again." } });
   }
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(res.status, data);
+  if (!res.ok) {
+    const error = new ApiError(res.status, data);
+    if (error.code === 'UNAUTHENTICATED') window.dispatchEvent(new Event('kb:logged-out')); // the session has ended
+    throw error;
+  }
   return data;
 }

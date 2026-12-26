@@ -32,7 +32,6 @@ export const config = {
   mongoDb: process.env.MONGODB_DB || undefined,
   redisUrl: process.env.REDIS_URL || null,
   jwtSecret: jwtSecret(),
-  jwtTtl: '7d',
   admin: {
     email: process.env.ADMIN_EMAIL || null,
     password: process.env.ADMIN_PASSWORD || null,

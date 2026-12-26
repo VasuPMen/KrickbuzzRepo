@@ -10,6 +10,7 @@ import { contractClient, until } from './client.js';
 const LIVE = process.env.TARGET_URL?.replace(/\/$/, '');
 let api;
 let stop = async () => {};
+let base = LIVE;
 let admin = null;
 
 beforeAll(async () => {
@@ -30,7 +31,8 @@ beforeAll(async () => {
   const { startServer } = await import('../../src/server.js');
   const { Llm } = await import('../../src/ai/llm.js');
   const server = await startServer({ port: 0, llm: new Llm({ providers: [] }) });
-  api = contractClient(`http://localhost:${server.port}`);
+  base = `http://localhost:${server.port}`;
+  api = contractClient(base);
   admin = (await api.post('/api/auth/login', { email: 'admin@example.com', password: 'admin-password' })).body.token;
   stop = async () => { await server.close(); await mongo.stop(); };
 });
@@ -59,6 +61,50 @@ describe('health and auth', () => {
     expect((await api.post('/api/auth/signup', { email: fan.email, password: 'correct-horse', name: 'Again' })).status).toBe(409);
     expect((await api.post('/api/auth/signup', { email: 'nope', password: 'correct-horse', name: 'X' })).status).toBe(400);
     expect((await api.post('/api/auth/signup', { email: 'a@example.com', password: '123', name: 'X' })).status).toBe(400);
+  });
+
+  it('refuses an abusive name', async () => {
+    const res = await api.post('/api/auth/signup', { email: `name-${Date.now()}@example.com`, password: 'secret-pass', name: 'KingChutiya' });
+    expect(res.status).toBe(422);
+    expect(res.body.error.message).toMatch(/Choose another/);
+  });
+
+  it('ends the session on logout, for that login only', async () => {
+    const fan = await api.fan('Leaver');
+    const other = (await api.post('/api/auth/login', { email: fan.email, password: 'correct-horse' })).body.token;
+    expect((await api.post('/api/auth/logout', {}, fan.token)).status).toBe(200);
+    expect((await api.get('/api/auth/me', fan.token)).status).toBe(401);
+    expect((await api.get('/api/auth/me', other)).status).toBe(200);
+  });
+
+  it('keeps the token of the web client in a cookie that scripts and other sites cannot use', async () => {
+    const web = (method, path, body, headers = {}) => fetch(`${base}${path}`, { method, headers: { 'content-type': 'application/json', 'x-requested-with': 'krikbuzz', ...headers }, body: body && JSON.stringify(body) });
+    const form = { email: `web-${Date.now()}-${Math.random()}@example.com`, password: 'Password123', name: 'Web Fan' };
+    expect((await web('POST', '/api/auth/signup', form)).status).toBe(400); // too common
+    const res = await web('POST', '/api/auth/signup', { ...form, password: 'mango river 42' });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ user: expect.objectContaining({ name: 'Web Fan', role: 'fan' }) });
+    const set = res.headers.get('set-cookie');
+    expect(set).toMatch(/HttpOnly/);
+    expect(set).toMatch(/SameSite=Strict/);
+    if (LIVE) expect(set).toMatch(/^__Host-.*Secure/);
+    const cookie = set.split(';')[0];
+    expect((await web('GET', '/api/auth/me', null, { cookie })).status).toBe(200);
+    const place = { innings: 1, over: -1, bucket: '0-5' };
+    expect((await web('POST', '/api/matches/demo/predictions', place, { cookie })).status).toBe(400); // logged in, bad over
+    expect((await web('POST', '/api/matches/demo/predictions', place, { cookie, 'x-requested-with': '' })).status).toBe(401); // forged from elsewhere
+    await web('POST', '/api/auth/logout', {}, { cookie });
+    expect((await web('GET', '/api/auth/me', null, { cookie })).status).toBe(401);
+  });
+
+  it('stops password guessing, without holding up anyone else', async () => {
+    const [victim, other] = [await api.fan('Target'), await api.fan('Bystander')];
+    const login = (fan, password) => api.post('/api/auth/login', { email: fan.email, password });
+    const codes = (await Promise.all(Array.from({ length: 12 }, () => login(victim, 'wrong-guess')))).map((r) => r.status);
+    expect(codes.filter((c) => c === 401)).toHaveLength(10);
+    expect(codes.filter((c) => c === 429)).toHaveLength(2);
+    expect((await login(victim, 'correct-horse')).status).toBe(429);
+    for (let i = 0; i < 12; i += 1) expect((await login(other, 'correct-horse')).status).toBe(200);
   });
 
   it('ignores a role sent by the client', async () => {

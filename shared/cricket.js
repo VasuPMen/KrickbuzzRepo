@@ -118,14 +118,20 @@ export function applyBall(prev, ball) {
     state.innings[state.innings.length - 1] = inn;
   }
 
+  if (state.manual) retireBatters(inn, (ball.retired || []).map((p) => p.id));
   if (state.manual) seatBatters(inn, ball.striker.id, ball.nonStriker.id);
 
   const overNo = overIndex(inn);
   if (!inn.overInProgress) {
     inn.overInProgress = true;
-    inn.overs.push({ over: overNo, bowler: ball.bowler.id, bowlerName: ball.bowler.name, runs: 0, wickets: 0, conceded: 0, balls: [] });
+    inn.overs.push({ over: overNo, bowler: ball.bowler.id, bowlerName: ball.bowler.name, bowlers: [ball.bowler.id], runs: 0, wickets: 0, conceded: 0, balls: [] });
   }
   const over = inn.overs[inn.overs.length - 1];
+  if (over.bowler !== ball.bowler.id) { // someone else had to finish the over
+    over.bowler = ball.bowler.id;
+    over.bowlers.push(ball.bowler.id);
+    over.bowlerName += ` and ${ball.bowler.name}`;
+  }
 
   // --- runs ---
   inn.runs += ball.runs;
@@ -218,7 +224,7 @@ export function applyBall(prev, ball) {
   if (overDone) {
     inn.overInProgress = false;
     inn.lastBowler = ball.bowler.id;
-    if (over.conceded === 0) bowler.maidens += 1;
+    if (over.conceded === 0 && over.bowlers.length === 1) bowler.maidens += 1;
     swapStrike(inn);
   }
   // `closes`: the operator ended the innings after this ball.
@@ -253,7 +259,7 @@ function cloneInnings(inn) {
     extras: { ...inn.extras },
     batting: inn.batting.map((b) => ({ ...b })),
     bowling: inn.bowling.map((b) => ({ ...b })),
-    overs: inn.overs.map((o, i) => (i === inn.overs.length - 1 ? { ...o, balls: o.balls.slice() } : o)),
+    overs: inn.overs.map((o, i) => (i === inn.overs.length - 1 ? { ...o, balls: o.balls.slice(), bowlers: o.bowlers.slice() } : o)),
     fallOfWickets: inn.fallOfWickets.slice(),
     stands: inn.stands.slice(),
     partnership: { ...inn.partnership },
@@ -263,10 +269,38 @@ function cloneInnings(inn) {
 /** One batter is always left without a partner: 10 wickets for eleven players, fewer for a short side. */
 export const wicketsAvailable = (inn) => inn.batting.length - 1;
 
+/** Batters who went off hurt. They are not out, and may come back once there is a place. */
+function retireBatters(inn, ids) {
+  if (!ids.length) return;
+  const pair = inn.batting.filter((b) => b.id === inn.striker || b.id === inn.nonStriker).map((b) => b.name);
+  if (inn.partnership.balls || inn.partnership.runs) inn.stands.push({ ...inn.partnership, pair });
+  inn.partnership = { runs: 0, balls: 0 };
+  for (const id of ids) {
+    inn.batting.find((b) => b.id === id).status = 'retired';
+    if (inn.striker === id) inn.striker = null;
+    if (inn.nonStriker === id) inn.nonStriker = null;
+  }
+}
+
+/**
+ * Who may bowl the next ball. Nobody bowls in two overs running, even part of one.
+ * `change`: the bowler cannot finish the over, so someone who has not bowled in it takes over.
+ */
+export function whoCanBowl(inn, players, change = false) {
+  const last = inn?.overs.at(-1);
+  if (!last) return players;
+  if (!inn.overInProgress) return players.filter((p) => !last.bowlers.includes(p.id));
+  if (!change) return players.filter((p) => p.id === last.bowler);
+  if (players.length <= last.bowlers.length + 1) return []; // nobody would be left for the next over
+  const before = inn.overs.at(-2)?.bowlers || [];
+  return players.filter((p) => !last.bowlers.includes(p.id) && !before.includes(p.id));
+}
+
 /** The ball says who faced it. Anyone new comes in now, and the list stays in order of arrival. */
 function seatBatters(inn, strikerId, nonStrikerId) {
   for (const id of [strikerId, nonStrikerId].filter(Boolean)) {
     const from = inn.batting.findIndex((b) => b.id === id);
+    if (inn.batting[from].status === 'retired') inn.batting[from].status = 'batting'; // back, in the same place
     if (inn.batting[from].status !== 'yet') continue;
     const [batter] = inn.batting.splice(from, 1);
     batter.status = 'batting';
@@ -281,7 +315,7 @@ function seatBatters(inn, strikerId, nonStrikerId) {
  * The scorecard with the players the operator has just chosen already in place, on nought, before
  * the next ball. For display only: the choice counts for nothing once another ball is stored.
  *
- * lineup: { after, battingTeam, strikerId, nonStrikerId, bowlerId }; any of the players may be null.
+ * lineup: { after, battingTeam, strikerId, nonStrikerId, bowlerId, retired }; any of the players may be null.
  */
 export function previewLineUp(state, lineup) {
   if (!state.manual || state.complete || !lineup || lineup.after !== state.lastSeq) return state;
@@ -295,6 +329,7 @@ export function previewLineUp(state, lineup) {
     inn = createInnings(innings.length + 1, batting, otherTeam(state, batting.id), inn ? inn.runs + 1 : null, true);
     innings.push(inn);
   }
+  retireBatters(inn, lineup.retired || []);
   seatBatters(inn, lineup.strikerId, lineup.nonStrikerId);
   if (lineup.bowlerId) {
     inn.nextBowler = lineup.bowlerId;

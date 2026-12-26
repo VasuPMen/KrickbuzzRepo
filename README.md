@@ -21,7 +21,7 @@ Optional settings go in `.env` (copy `.env.example`):
 | Setting | What it does |
 | --- | --- |
 | `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | Turns on the LLM. Set both Groq and Gemini if you can: fans' questions and moderation use Groq, commentary uses Gemini. |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Creates the admin account at startup. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Creates the admin account at startup. Changing the password here changes it at the next start and logs that account out everywhere. |
 | `MONGODB_URI`, `JWT_SECRET` | Required in production. |
 | `REDIS_URL` | Required only for more than one instance. |
 
@@ -50,7 +50,7 @@ Fans see only matches an operator creates, and only what the operator enters. Lo
 
 1. **Create match**: two teams, 2 to 11 players each, venue and overs. Add a start date and time to announce an upcoming match; it goes live by itself at that time, or earlier if you start it. If it has no time, it stays under Upcoming until you start it. With **Upcoming match** ticked, the lineups can wait: add them on the Scoring page any time before the first ball.
 2. **Toss**, then **Start match**. If the match went live by itself, enter the toss before scoring.
-3. Choose the two batters and the bowler, and tap the runs for each ball. Wides, no-balls, byes, leg-byes and wickets have their own buttons. Totals, overs, rates and player figures are worked out from the balls.
+3. Choose the two batters and the bowler, and tap the runs for each ball. Wides, no-balls, byes, leg-byes and wickets have their own buttons. **Retired hurt** brings in another batter; the injured one is not out and can come back later. **Change bowler** lets someone else finish an over. Totals, overs, rates and player figures are worked out from the balls.
 4. **Undo last ball** corrects a mistake on every fan's screen, and scores that over's predictions again.
 5. An operator sees two sections, **Scoring** and **Predictions**; the live feed and scorecard are for fans. In Predictions, **Add prediction** asks fans a question, with the history and leaderboard below. Runs, wickets, fours or sixes in a coming over lock when that over starts and are scored from the balls. You type 2 to 10 answers yourself; if none of them matches the result, nobody scores. Your own question stays open until you stop it, and you tap the right answer.
 
@@ -65,6 +65,7 @@ All bodies are JSON. Errors look like `{ "error": { "code": "OVER_LOCKED", "mess
 | `GET /api/health` | `{ "status": "ok" }` |
 | `POST /api/auth/signup` `{email, password, name}` | `{ token, user }` |
 | `POST /api/auth/login` `{email, password}` | `{ token, user }` |
+| `POST /api/auth/logout` | Ends the session: the token stops working |
 | `GET /api/matches`, `GET /api/matches/:id` | Score, `openOver` (the over that can be predicted), `latestSeq` |
 | `GET /api/matches/:id/balls?since=<seq>` | `{ balls }`, every ball after `seq` |
 | `POST /api/matches/:id/predictions` `{innings, over, bucket}` | Login. 409 if the over has started, is not the next one, or is already predicted |
@@ -74,8 +75,8 @@ All bodies are JSON. Errors look like `{ "error": { "code": "OVER_LOCKED", "mess
 | `POST /api/matches/:id/simulate` | Admin. `{action: "start" \| "stop" \| "speed" \| "ball", event?, intervalMs?}` |
 | `POST /api/matches`, `PUT /api/matches/:id` | Admin. Create a match, or edit it before the toss: `{teams: [{name, short?, players: ["..."]}, ...], venue, oversPerInnings}` |
 | `POST /api/matches/:id/start` | Admin. `{tossWinner, decision: "bat" \| "bowl"}` |
-| `POST /api/matches/:id/lineup` | Admin. `{after, strikerId?, nonStrikerId?, bowlerId?}`. Shows fans the players chosen for the next ball before it is bowled |
-| `POST /api/matches/:id/score` | Admin. `{after, strikerId, nonStrikerId, bowlerId, runs, extra?, wicket?: {kind, playerOutId?, fielderId?}}`. `after` is the last seq seen, so a double tap scores once |
+| `POST /api/matches/:id/lineup` | Admin. `{after, strikerId?, nonStrikerId?, bowlerId?, retired?, changeBowler?}`. Shows fans the players chosen for the next ball before it is bowled |
+| `POST /api/matches/:id/score` | Admin. `{after, strikerId, nonStrikerId, bowlerId, runs, extra?, wicket?: {kind, playerOutId?, fielderId?}, retired?: [playerId], changeBowler?}`. `after` is the last seq seen, so a double tap scores once |
 | `POST /api/matches/:id/undo` | Admin. `{seq}` of the last ball. Fans get `{type: "undo", seq, rev}`, and the corrected ball reuses that seq |
 | `PUT /api/matches/:id/players` | Admin. `{players: [[names], [names]]}` for both teams, until the first ball |
 | `POST /api/matches/:id/end-innings` | Admin. `{seq}` of the last ball. The other side bats, or the match is decided on the runs scored. Undo reopens it |

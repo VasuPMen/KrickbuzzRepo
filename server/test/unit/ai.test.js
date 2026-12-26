@@ -5,7 +5,7 @@ import { ballFacts, builtInLine, CommentaryQueue } from '../../src/ai/commentary
 import { battersOf, bowlersOf, buildFacts } from '../../src/ai/facts.js';
 import { findUngrounded, numbersIn } from '../../src/ai/guard.js';
 import { Llm } from '../../src/ai/llm.js';
-import { locallyAbusive, moderate } from '../../src/ai/moderation.js';
+import { abusiveName, locallyAbusive, moderate } from '../../src/ai/moderation.js';
 import { summariseInnings } from '../../src/ai/summary.js';
 import { newGame, playMatch } from '../helpers.js';
 
@@ -282,4 +282,13 @@ describe('llm client', () => {
     const llm = new Llm({ providers: [provider('a')], fetchImpl: async () => { throw new Error('network'); } });
     expect(await llm.json({ system: '', user: '' })).toBeNull();
   });
+});
+
+describe('names at sign-up', () => {
+  it.each([
+    'madarchod', 'ch*tiya', 'bhen-chod', 'Fuck Face', 'Dick Head', 'Dick', 'चुतिया', 'ગાંડુ', 'm a d a r c h o d', 'sh1thead', 'mc bc', 'MC', 'sala kutta', 'bitch123', 'Fuck_you', 'chutiya_raj', 'xXfuckXx', 'KingChutiya', 'asshole_1',
+  ])('refuses: %s', (name) => expect(abusiveName(name)).toBe(true));
+  it.each([
+    'Harshit Rana', 'Madhuri Dikshit', 'Mahatma Gandhi', 'Dick Smith', 'Ole Lund Hansen', 'Kamini', 'Kamini Kaushal', 'Rohan Bhadwal', 'B C Roy', 'BC Roy', 'M C Chagla', 'MC Mary Kom', 'Sala Ahmed', 'Mohamed Salah', 'Ranchod Patel', 'Nana Chodankar', 'Bhosale', 'Hancock', 'Cassandra', 'Kutty', 'Gadhavi', 'Ganda Singh', 'Shital Shah', 'Test Fan', 'Bucket 6-10', 'Aman_07', 'xX_king_Xx', "Dan O'Neil", 'अमित', 'સાગર', 'José',
+  ])('allows: %s', (name) => expect(abusiveName(name)).toBe(false));
 });

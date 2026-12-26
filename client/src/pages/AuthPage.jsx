@@ -51,8 +51,8 @@ export function AuthPage({ mode }) {
         <div><label htmlFor="email">Email</label><input {...field('email')} type="email" autoComplete="email" /></div>
         <div>
           <label htmlFor="password">Password</label>
-          <input {...field('password')} type="password" minLength={signup ? 6 : undefined} maxLength={128} autoComplete={signup ? 'new-password' : 'current-password'} />
-          {signup && <small>At least 6 characters</small>}
+          <input {...field('password')} type="password" minLength={signup ? 8 : undefined} maxLength={128} autoComplete={signup ? 'new-password' : 'current-password'} />
+          {signup && <small>At least 8 characters</small>}
         </div>
         {error && <p id="auth-error" className="error" role="alert">{error}</p>}
         <button type="submit" className="button wide" disabled={busy}>{signup ? 'Sign up' : 'Log in'}</button>
