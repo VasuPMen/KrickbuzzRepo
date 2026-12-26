@@ -149,6 +149,33 @@ describe('a hand-scored match', () => {
     expect((await start(later.id)).body.match.status).toBe('live');
   });
 
+  it('goes live by itself at its start time, with the toss still to come', async () => {
+    const at = (ms) => new Date(Date.now() + ms).toISOString();
+    const [due, later, open] = [await create({ startsAt: at(1500) }), await create({ startsAt: at(3600_000) }), await create()];
+    expect(due.status).toBe('upcoming');
+    const feed = api.feed(`matchId=${due.id}`);
+    await feed.until((f) => f.messages.some((m) => m.type === 'match_updated'), 8000);
+    expect(await get(due.id)).toMatchObject({ status: 'live', toss: null });
+    for (const m of [later, open]) expect((await get(m.id)).status).toBe('upcoming');
+
+    expect((await score(due.id, { runs: 1 })).body.error.code).toBe('NO_TOSS');
+    // Delayed: back to upcoming with a new time. Then the operator starts it early.
+    expect((await fetchPut(due.id, { ...details, startsAt: at(3600_000) })).body.match.status).toBe('upcoming');
+    expect((await start(due.id)).body.match.status).toBe('live');
+    expect((await score(due.id, { runs: 1 })).status).toBe(201);
+    feed.close();
+  });
+
+  it('can end a match that went live before any toss', async () => {
+    const { id } = await create({ startsAt: new Date(Date.now() - 1000).toISOString() });
+    await expect.poll(async () => (await get(id)).status, { timeout: 8000 }).toBe('live');
+    expect((await start(id)).body.match).toMatchObject({ status: 'live', battingFirst: 'NS' }); // the toss can be entered late
+    const other = await create({ startsAt: new Date(Date.now() - 1000).toISOString() });
+    await expect.poll(async () => (await get(other.id)).status, { timeout: 8000 }).toBe('live');
+    expect((await api.post(`/api/matches/${other.id}/end`, {}, admin)).body.match.status).toBe('completed');
+    expect((await start(other.id)).status).toBe(409);
+  });
+
   it('scores a double tap once', async () => {
     const { id } = await create();
     await start(id);

@@ -10,8 +10,8 @@ const SUBJECTS = [
   ['sixes', 'Sixes in an over'],
   ['custom', 'My own question'],
 ];
-const MIN_ANSWERS = 2;
-const MAX_ANSWERS = 10;
+const MIN_OPTIONS = 2;
+const MAX_OPTIONS = 10;
 
 /** Every over that has not started: the rest of this innings, then the next one. */
 function oversLeft(game) {
@@ -75,7 +75,7 @@ export function QuestionDesk({ match, game, questions, online, notify }) {
                     <button key={text} type="button" className="button ghost" disabled={disabled} onClick={() => call(`questions/${q.id}/settle`, { body: { option: i } }, `Points given for “${text}”.`)}>{text}</button>
                   ))}
                 </div>
-              ) : <p className="muted">Answers: {q.options.join(', ')}. Scored from your balls when the over ends.</p>}
+              ) : <p className="muted">Options: {q.options.join(', ')}. Scored from your balls when the over ends.</p>}
               <div className="actions">
                 {q.subject === 'custom' && isTaking(q, match, game) && <button type="button" className="link" disabled={disabled} onClick={() => call(`questions/${q.id}/close`, {})}>Stop taking answers</button>}
                 <button type="button" className="link" disabled={disabled} onClick={() => call(`questions/${q.id}`, { method: 'DELETE' }, 'Prediction removed.')}>Remove</button>
@@ -90,7 +90,7 @@ export function QuestionDesk({ match, game, questions, online, notify }) {
         <ul>
           {past.map((q) => (
             <li key={q.id}>
-              <p><b>{q.text}</b> <span className="muted">{q.over === null ? '' : `${q.innings === 1 ? '1st' : '2nd'} innings. `}{q.status === 'void' ? 'Cancelled, no points' : q.answer === null ? `None of the answers was right (${q.result})` : `Answer: ${q.options[q.answer]}`}</span></p>
+              <p><b>{q.text}</b> <span className="muted">{q.over === null ? '' : `${q.innings === 1 ? '1st' : '2nd'} innings. `}{q.status === 'void' ? 'Cancelled, no points' : q.answer === null ? `None of the options was right (${q.result})` : `Answer: ${q.options[q.answer]}`}</span></p>
               {q.subject === 'custom' && q.status === 'settled' && (
                 <div className="actions" role="group" aria-label={`Change the answer to ${q.text}`}>
                   <span className="muted">Change to:</span>
@@ -152,20 +152,19 @@ function AddQuestion({ overs, disabled, onAdd, onCancel }) {
         </div>
       )}
       <fieldset>
-        <legend>Answers</legend>
-        {!custom && <p className="muted">Type a number, a range with “-” between two numbers, or a number followed by “+” for that many or more. If no answer matches the result, nobody gets points.</p>}
+        <legend>Options</legend>
         <div className="answers">
           {options.map((option, i) => (
             // The inputs hold no state of their own, so the position is a safe key.
             <div key={i} className="answer">
-              <label htmlFor={`q-answer-${i}`}>Answer {i + 1}</label>
-              <input id={`q-answer-${i}`} value={option} required maxLength={40} autoComplete="off" onChange={(e) => setOptions(options.map((o, n) => (n === i ? e.target.value : o)))} />
-              {options.length > MIN_ANSWERS && <button type="button" className="link" aria-label={`Remove answer ${i + 1}`} onClick={() => setOptions(options.filter((o, n) => n !== i))}>Remove</button>}
+              <label htmlFor={`q-option-${i}`}>Option {i + 1}</label>
+              <input id={`q-option-${i}`} value={option} required maxLength={40} autoComplete="off" onChange={(e) => setOptions(options.map((o, n) => (n === i ? e.target.value : o)))} />
+              {options.length > MIN_OPTIONS && <button type="button" className="link" aria-label={`Remove option ${i + 1}`} onClick={() => setOptions(options.filter((o, n) => n !== i))}>Remove</button>}
             </div>
           ))}
         </div>
         <div className="actions">
-          {options.length < MAX_ANSWERS && <button type="button" className="link" onClick={() => setOptions([...options, ''])}>Add an answer</button>}
+          {options.length < MAX_OPTIONS && <button type="button" className="link" onClick={() => setOptions([...options, ''])}>Add an option</button>}
         </div>
       </fieldset>
       <div className="actions">

@@ -12,6 +12,7 @@ import { Panel, Tabs } from '../components/Tabs.jsx';
 import { WicketAlerts } from '../components/WicketAlerts.jsx';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
+import { wearing } from '../lib/kit.js';
 import { useMediaQuery, useTitle } from '../lib/hooks.js';
 import { useMatch } from '../lib/useMatch.js';
 import { useQuestions } from '../lib/useQuestions.js';
@@ -164,7 +165,7 @@ function MatchCentre({ id }) {
   const loadBefore = connection !== 'live' && balls.length > 0;
 
   return (
-    <main id="main" className="match">
+    <main id="main" className="match wears" style={wearing(game)}>
       {!wide && <div className={`mini-score ${boardGone && shortScore ? 'show' : ''}`} aria-hidden="true">{shortScore}</div>}
       <Announcer balls={balls} />
       <Scoreboard ref={boardRef} bleed match={match} game={view} connection={connection} viewers={viewers} compact={!wide && tab !== 'live'}>

@@ -50,7 +50,7 @@ function readText(value, max, what) {
 export function readRanges(options) {
   const ranges = options.map((option) => {
     const m = /^(\d{1,3})(?:\s*[-–]\s*(\d{1,3})|\s*(\+))?$/.exec(option);
-    if (!m) bad('BAD_OPTIONS', `Write "${option}" as a number, a range with "-", or a number followed by "+". For answers in words, choose "My own question".`);
+    if (!m) bad('BAD_OPTIONS', `Write "${option}" as a number, a range with "-", or a number followed by "+". For options in words, choose "My own question".`);
     const min = Number(m[1]);
     const max = m[3] ? null : Number(m[2] ?? min);
     if (max !== null && max < min) bad('BAD_OPTIONS', `"${option}" is the wrong way round.`);
@@ -59,7 +59,7 @@ export function readRanges(options) {
   const order = ranges.map((r, i) => i).sort((a, b) => ranges[a].min - ranges[b].min);
   order.slice(1).forEach((b, n) => {
     const a = order[n];
-    if (ranges[a].max === null || ranges[a].max >= ranges[b].min) bad('BAD_OPTIONS', `"${options[a]}" and "${options[b]}" overlap. Only one answer can be right.`);
+    if (ranges[a].max === null || ranges[a].max >= ranges[b].min) bad('BAD_OPTIONS', `"${options[a]}" and "${options[b]}" overlap. Only one option can be right.`);
   });
   return ranges;
 }
@@ -69,9 +69,9 @@ export function readQuestion(body, match) {
   const { subject, points = 10 } = body;
   if (subject !== 'custom' && !Object.hasOwn(COUNT, subject)) bad('BAD_SUBJECT', 'Choose what to ask about.');
   if (!Number.isInteger(points) || points < 1 || points > 100) bad('BAD_POINTS', 'Points must be from 1 to 100.');
-  if (!Array.isArray(body.options) || body.options.length < 2 || body.options.length > MAX_OPTIONS) bad('BAD_OPTIONS', `Give 2 to ${MAX_OPTIONS} answers.`);
-  const options = body.options.map((o) => readText(o, 40, 'each answer'));
-  if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) bad('BAD_OPTIONS', 'Two answers are the same.');
+  if (!Array.isArray(body.options) || body.options.length < 2 || body.options.length > MAX_OPTIONS) bad('BAD_OPTIONS', `Give 2 to ${MAX_OPTIONS} options.`);
+  const options = body.options.map((o) => readText(o, 40, 'each option'));
+  if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) bad('BAD_OPTIONS', 'Two options are the same.');
   if (subject === 'custom') {
     if (!match.open) conflict('MATCH_OVER', 'This match is over.');
     return { subject, points, options, text: readText(body.text, 120, 'the question') };

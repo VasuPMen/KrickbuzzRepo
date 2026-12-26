@@ -11,6 +11,9 @@ export function mergeMessages(current, incoming) {
   return [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : 1)).slice(-200);
 }
 
+/** Messages one fan sends in a row share one name and time. */
+const followsOn = (before, m) => before?.userId === m.userId && new Date(m.createdAt) - new Date(before.createdAt) < 180_000;
+
 export function Chat({ matchId, messages, setMessages, resync, active, online }) {
   const { user } = useAuth();
   const [phase, setPhase] = useState('loading');
@@ -66,7 +69,7 @@ export function Chat({ matchId, messages, setMessages, resync, active, online })
 
   return (
     <div className="chat">
-      <h2 className="sr-only">Fan chat</h2>
+      <div className="talk-head"><i><Icon name="chat" size={22} /></i><h2>Fan chat</h2></div>
       <div
         className="messages"
         ref={list}
@@ -84,8 +87,9 @@ export function Chat({ matchId, messages, setMessages, resync, active, online })
         {phase === 'ready' && !messages.length && (
           <div className="empty"><h3>Quiet in the stands</h3><p>Say something about that last over.</p></div>
         )}
-        {messages.map((m) => (
-          <article key={m.id} className={m.userId === user?.id ? 'mine' : ''}>
+        {messages.map((m, i) => (
+          <article key={m.id} className={`${m.userId === user?.id ? 'mine' : ''} ${followsOn(messages[i - 1], m) ? 'again' : ''}`}>
+            <i className="face" aria-hidden="true">{[...m.name][0]?.toUpperCase()}</i>
             <header><b>{m.name}</b>{m.role === 'admin' && <i className="tag">admin</i>}<time dateTime={m.createdAt}>{time.format(new Date(m.createdAt))}</time></header>
             <p>{m.text}</p>
           </article>

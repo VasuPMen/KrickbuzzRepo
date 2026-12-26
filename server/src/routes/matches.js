@@ -61,7 +61,7 @@ export function matchRoutes({ hub, bus, limiter, llm, transcriber, activity, ope
 
   router.get('/', async (req, res) => {
     const matches = await Match.find({ $or: [{ manual: true }, { _id: DEMO_MATCH._id }] }).lean();
-    const rank = (m) => (m.running ? 0 : m.toss ? 2 : 1); // live, then upcoming, then finished
+    const rank = (m) => (m.running ? 0 : m.toss || m.abandoned ? 2 : 1); // live, then upcoming, then finished
     const soonest = (a, b) => (rank(a) === 1 ? (a.startsAt ?? Infinity) - (b.startsAt ?? Infinity) || 0 : 0);
     matches.sort((a, b) => (b._id === DEMO_MATCH._id ? -1 : 0) - (a._id === DEMO_MATCH._id ? -1 : 0) || rank(a) - rank(b) || soonest(a, b) || b.createdAt - a.createdAt);
     const rows = await Promise.all(matches.map(async (m) => present(m, await hub.room(m._id))));

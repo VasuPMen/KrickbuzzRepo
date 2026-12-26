@@ -102,7 +102,7 @@ function MatchForm() {
             {form.upcoming && <div>
               <label htmlFor="starts">Start date and time</label>
               <input id="starts" type="datetime-local" value={form.starts} min={id ? undefined : toInput(new Date())} aria-describedby="starts-help" onChange={(e) => setForm({ ...form, starts: e.target.value })} />
-              <small id="starts-help">Leave it empty if it is not decided yet.</small>
+              <small id="starts-help">The match goes live by itself at this time. You can also start it earlier. Leave it empty if the time is not decided yet.</small>
             </div>}
           </div>
           {error && <p className="error" role="alert">{error}</p>}

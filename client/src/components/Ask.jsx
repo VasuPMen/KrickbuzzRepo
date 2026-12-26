@@ -131,8 +131,9 @@ export function Ask({ matchId, online }) {
   };
 
   return (
-    <div className="ask">
-      <div className="row">
+    <div className={`ask ${thread.length ? '' : 'fresh'}`}>
+      <div className="talk-head">
+        <i><Icon name="ask" size={22} /></i>
         <h2>Ask the match</h2>
         {canSpeak && (
           <button type="button" className="icon-button" aria-pressed={aloud} onClick={toggleAloud} aria-label="Read answers aloud" title="Read answers aloud">
@@ -154,9 +155,10 @@ export function Ask({ matchId, online }) {
       </div>
       <div className="ideas">
         {IDEAS.filter((i) => !thread.some((t) => t.q === i)).slice(0, thread.length ? 2 : 5).map((i) => (
-          <button key={i} type="button" disabled={busy || !online} onClick={() => ask(i)}>{i}</button>
+          <button key={i} type="button" disabled={busy || !online} onClick={() => ask(i)}>{i}<Icon name="send" size={18} /></button>
         ))}
       </div>
+      {voiceError && <p className="error" role="alert">{voiceError}</p>}
       <form className="composer" onSubmit={(e) => { e.preventDefault(); ask(text); }}>
         <label className="sr-only" htmlFor="ask-text">Your question</label>
         <input id="ask-text" value={text} maxLength={300} autoComplete="off" placeholder={listening ? 'Listening' : 'Ask about this match'} onChange={(e) => setText(e.target.value)} />
@@ -167,7 +169,6 @@ export function Ask({ matchId, online }) {
         )}
         <button type="submit" className="button" disabled={!text.trim() || busy || !online} aria-label="Ask"><Icon name="send" /></button>
       </form>
-      {voiceError && <p className="error" role="alert">{voiceError}</p>}
     </div>
   );
 }

@@ -30,6 +30,8 @@ function createActivity() {
   };
 }
 
+const START_CHECK_MS = 2000; // how late a match may go live
+
 export async function startServer({ port = config.port, llm = new Llm(), transcriber = new Transcriber() } = {}) {
   await connectDb();
   await initPush();
@@ -74,6 +76,11 @@ export async function startServer({ port = config.port, llm = new Llm(), transcr
     else if (!pathname.startsWith('/socket.io')) socket.destroy();
   });
 
+  // Before anyone connects, so a match whose time came while the server slept is already live.
+  const startDue = () => operator.startDue().catch((err) => console.error('[start]', err.message));
+  await startDue();
+  const startTimer = setInterval(startDue, START_CHECK_MS);
+
   await tidySavedNames().catch((err) => console.error('[names]', err.message));
 
   // Load rooms before the first ball, so this instance never starts behind.
@@ -109,6 +116,7 @@ export async function startServer({ port = config.port, llm = new Llm(), transcr
     simulator,
     async close() {
       // Give up the lease first, so another instance is bowling before fans reconnect.
+      clearInterval(startTimer);
       await simulator.close();
       commentary.close();
       ws.close();

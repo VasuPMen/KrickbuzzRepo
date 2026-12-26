@@ -1,5 +1,6 @@
 import { Crest } from './Crest.jsx';
 import { Squads } from './Squads.jsx';
+import { kitOf } from '../lib/kit.js';
 import { economy, formatOvers, runRate, strikeRate } from '@krikbuzz/shared';
 
 export function Scorecard({ game }) {
@@ -27,7 +28,7 @@ function InningsCard({ inn, teams, batting, bowling }) {
   const yet = inn.batting.filter((b) => b.status === 'yet');
   const { extras: x } = inn;
   return (
-    <section>
+    <section style={kitOf(teams, batting.id)}>
       <h2 className="innings-head">
         <span><Crest teams={teams} id={batting.id} size={28} /> {batting.name}</span>
         <span>{inn.runs}/{inn.wickets} <small>({formatOvers(inn.legalBalls)} ov, {runRate(inn.runs, inn.legalBalls).toFixed(2)})</small></span>

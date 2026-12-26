@@ -6,6 +6,7 @@ import '@fontsource/hind/latin-500.css';
 import '@fontsource/hind/latin-600.css';
 import '@fontsource/saira-condensed/latin-600.css';
 import '@fontsource/saira-condensed/latin-700.css';
+import '@fontsource/saira-condensed/latin-800.css';
 import './styles.css';
 import { App } from './App.jsx';
 import { AuthProvider } from './lib/auth.jsx';

@@ -3,9 +3,9 @@ import { currentInnings, formatOvers, scoreOf } from '@krikbuzz/shared';
 import { startTime } from '../lib/when.js';
 import { BallMark } from './BallMark.jsx';
 import { Crest } from './Crest.jsx';
-import { Stadium } from './Stadium.jsx';
+import { Ground } from './Ground.jsx';
 
-/** Digits on hanging plates. A changed digit gets a new key, so only that plate turns over. */
+/** The digits of a score. A changed digit gets a new key, so only that one rolls in. */
 function Plates({ value, label, size = '' }) {
   return (
     <span className={`plates ${size}`}>
@@ -25,8 +25,8 @@ export const Scoreboard = forwardRef(function Scoreboard({ match, game, connecti
   const inn = currentInnings(game);
   const live = match.status === 'live';
   return (
-    <section className={`board ${compact ? 'compact' : ''} ${bleed ? 'bleed' : ''}`} ref={ref} aria-label="Scoreboard">
-      <Stadium />
+    <section className={`board ${compact ? 'compact' : ''} ${bleed ? 'bleed' : ''} ${inn ? '' : 'before'}`} ref={ref} aria-label="Scoreboard">
+      <Ground />
       <div className="board-in">
       <div className="board-top">
         <p>{match.venue}</p>
@@ -41,7 +41,7 @@ export const Scoreboard = forwardRef(function Scoreboard({ match, game, connecti
             {game.teams.map((t, i) => <span key={t.id}>{i === 1 && <i>v</i>}<Crest teams={game.teams} id={t.id} size={56} /></span>)}
           </div>
           <h1>{match.title}</h1>
-          <p>{match.toss ? `${match.toss}. ` : ''}{live ? 'The first ball is on its way.' : match.abandoned ? 'Match abandoned, no result.' : match.startsAt ? `Starts ${startTime(match.startsAt)}.` : 'This match has not started yet.'}</p>
+          <p>{match.toss ? `${match.toss}. ` : ''}{live ? (match.manual && !match.toss ? 'Waiting for the toss.' : 'The first ball is on its way.') : match.abandoned ? 'Match abandoned, no result.' : match.startsAt ? `Starts ${startTime(match.startsAt)}.` : 'This match has not started yet.'}</p>
         </div>
       )}
       {!inn && children}

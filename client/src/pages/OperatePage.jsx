@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { closeInnings, currentInnings, previewLineUp } from '@krikbuzz/shared';
 import { AdminOnly } from '../components/AdminOnly.jsx';
 import { Scoreboard } from '../components/Scoreboard.jsx';
@@ -8,6 +8,7 @@ import { Leaderboard } from '../components/Predict.jsx';
 import { hasLineups, Lineups } from '../components/Lineups.jsx';
 import { ScoringPad, UndoLast } from '../components/ScoringPad.jsx';
 import { Panel, Tabs } from '../components/Tabs.jsx';
+import { wearing } from '../lib/kit.js';
 import { api } from '../lib/api.js';
 import { useTitle } from '../lib/hooks.js';
 import { useMatch } from '../lib/useMatch.js';
@@ -25,6 +26,7 @@ function Operate({ id }) {
   // In the address, so a refresh keeps the operator where they were.
   const [params, setParams] = useSearchParams();
   const section = SECTIONS.some((s) => s.id === params.get('section')) ? params.get('section') : 'live';
+  const navigate = useNavigate();
   const [toast, setToast] = useState(null);
   const [busy, setBusy] = useState(false);
   const [changing, setChanging] = useState(false); // correcting lineups before the first ball
@@ -81,6 +83,7 @@ function Operate({ id }) {
 
   const missing = !hasLineups(match.teams);
   const early = !game.lastSeq && ['upcoming', 'live'].includes(match.status);
+  const beforeToss = early && !match.toss; // a match can go live by its start time before the toss is entered
   const lineups = early && (missing || changing) && (
     <Lineups
       teams={match.teams}
@@ -91,7 +94,7 @@ function Operate({ id }) {
   );
 
   return (
-    <main id="main">
+    <main id="main" className="wears" style={wearing(game)}>
       <div className="bar">
       <Tabs className="sections" label="Match sections" tabs={SECTIONS} active={section} onChange={(s) => { setParams({ section: s }, { replace: true }); window.scrollTo({ top: 0 }); }} />
       </div>
@@ -100,9 +103,9 @@ function Operate({ id }) {
       <Panel id="live" active={section === 'live'}>
         <Scoreboard match={match} game={view} connection={connection} viewers={viewers} />
         <div className="work">
-        {match.status === 'upcoming' && <Toss match={match} disabled={!online || busy} onStart={(body) => act('/start', body)} />}
+        {beforeToss && <Toss match={match} disabled={!online || busy} onStart={(body) => act('/start', body)} />}
         {lineups}
-        {match.status === 'live' && !lineups && <ScoringPad match={match} game={game} online={online} notify={notify} />}
+        {match.status === 'live' && match.toss && !lineups && <ScoringPad match={match} game={game} online={online} notify={notify} />}
         {match.status === 'completed' && (
           <section className="pad">
             <h2>{match.abandoned ? 'Match abandoned, no result' : game.result?.text}</h2>
@@ -110,13 +113,14 @@ function Operate({ id }) {
           </section>
         )}
         {early && !lineups && <div className="actions manage"><button type="button" className="button ghost" onClick={() => setChanging(true)}>Change lineups</button></div>}
-        {match.status === 'upcoming' && <div className="actions manage"><Link className="button ghost" to={`/operate/${id}/edit`}>Edit teams and details</Link></div>}
+        {beforeToss && <div className="actions manage"><Link className="button ghost" to={`/operate/${id}/edit`}>Edit teams and details</Link></div>}
         {match.status === 'live' && (
           <EndPlay
             game={game}
             disabled={!online || busy}
             onEndInnings={() => act('/end-innings', { seq: game.lastSeq })}
             onNoResult={() => act('/end')}
+            onEnded={() => navigate('/?show=finished', { replace: true })}
           />
         )}
         </div>
@@ -136,14 +140,18 @@ function Operate({ id }) {
 }
 
 /** End innings, End match, and the question each one asks first. */
-function EndPlay({ game, disabled, onEndInnings, onNoResult }) {
+function EndPlay({ game, disabled, onEndInnings, onNoResult, onEnded }) {
   const [asking, setAsking] = useState(null); // 'innings' | 'match'
   const last = currentInnings(game);
   const inn = last && !last.complete ? last : null;
   const name = (teamId) => game.teams.find((t) => t.id === teamId).name;
   // What the scores as they stand would mean, from the same rules the server uses.
   const result = inn?.number === 2 ? closeInnings(game).result.text : null;
-  const run = async (work) => { if (await work()) setAsking(null); };
+  const run = async (work, ends) => {
+    if (!(await work())) return;
+    setAsking(null);
+    if (ends) onEnded(); // the match is over, so show it among the finished ones
+  };
   const innings = asking === 'innings' && inn;
 
   return (
@@ -163,9 +171,9 @@ function EndPlay({ game, disabled, onEndInnings, onNoResult }) {
           )}
           {!innings && <p>{result ? `End the match now? On the scores so far: ${result}.` : 'End the match with no result? The second side has not batted, so nobody can win.'} {result ? 'If you choose no result, you' : 'You'} cannot score it again afterwards.</p>}
           <div className="actions">
-            {innings && <button type="button" className="button danger" disabled={disabled} onClick={() => run(onEndInnings)}>End innings</button>}
-            {!innings && result && <button type="button" className="button danger" disabled={disabled} onClick={() => run(onEndInnings)}>End with this result</button>}
-            {!innings && <button type="button" className={`button ${result ? 'ghost' : 'danger'}`} disabled={disabled} onClick={() => run(onNoResult)}>{result ? 'No result' : 'End match'}</button>}
+            {innings && <button type="button" className="button danger" disabled={disabled} onClick={() => run(onEndInnings, Boolean(result))}>End innings</button>}
+            {!innings && result && <button type="button" className="button danger" disabled={disabled} onClick={() => run(onEndInnings, true)}>End with this result</button>}
+            {!innings && <button type="button" className={`button ${result ? 'ghost' : 'danger'}`} disabled={disabled} onClick={() => run(onNoResult, true)}>{result ? 'No result' : 'End match'}</button>}
             <button type="button" className="button ghost" autoFocus onClick={() => setAsking(null)}>Keep playing</button>
           </div>
         </div>
@@ -195,7 +203,7 @@ function Toss({ match, disabled, onStart }) {
           </select>
         </div>
       </div>
-      <button type="submit" className="button" disabled={disabled}>Start match</button>
+      <button type="submit" className="button" disabled={disabled}>{match.status === 'live' ? 'Save toss' : 'Start match'}</button>
     </form>
   );
 }

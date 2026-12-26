@@ -143,8 +143,26 @@ export class Operator {
     this.bus.publish({ type: 'match_updated', matchId });
   }
 
+  assertPlaying(match) {
+    if (!match.running) conflict('NOT_LIVE', 'Start the match before scoring.');
+    if (!match.toss) conflict('NO_TOSS', 'Enter the toss before scoring.');
+  }
+
   assertNotStarted(match) {
-    if (match.running || match.toss) conflict('STARTED', 'The match has started, so its details are fixed.');
+    if (match.abandoned) conflict('ENDED', 'This match was ended, so it can no longer be changed.');
+    if (match.toss) conflict('STARTED', 'The match has started, so its details are fixed.');
+  }
+
+  /**
+   * Matches go live by themselves at their start time; the operator can still start one earlier.
+   * The toss may follow. Safe on several instances: only one of them makes the change.
+   */
+  async startDue() {
+    const due = { manual: true, running: false, toss: null, abandoned: { $ne: true }, startsAt: { $ne: null, $lte: new Date() } };
+    for (const { _id } of await Match.find(due, { _id: 1 }).lean()) {
+      const { modifiedCount } = await Match.updateOne({ ...due, _id }, { $set: { running: true } });
+      if (modifiedCount) this.changed(_id);
+    }
   }
 
   edit(matchId, body) {
@@ -152,7 +170,9 @@ export class Operator {
     return this.locked(matchId, async (match) => {
       this.assertNotStarted(match);
       assertAhead(details.startsAt, match.startsAt);
-      await Match.updateOne({ _id: matchId }, { $set: details });
+      // A match that went live on time but is delayed goes back to upcoming with its new time.
+      const running = Boolean(match.running && details.startsAt && details.startsAt <= new Date());
+      await Match.updateOne({ _id: matchId }, { $set: { ...details, running } });
       this.changed(matchId);
     });
   }
@@ -188,7 +208,7 @@ export class Operator {
   async lineUp(matchId, { after, strikerId, nonStrikerId, bowlerId }) {
     const match = await Match.findById(matchId).lean();
     if (!match?.manual) conflict('NOT_MANUAL', 'This match is not scored by an operator.');
-    if (!match.running) conflict('NOT_LIVE', 'Start the match before scoring.');
+    this.assertPlaying(match);
     const state = await this.state(match);
     if (after !== state.lastSeq) conflict('OUT_OF_DATE', 'The score has moved on.');
     const { batting, striker, nonStriker, bowler } = readLineUp(state, { battingFirst: match.battingFirst, strikerId, nonStrikerId, bowlerId }, { partial: true });
@@ -202,7 +222,7 @@ export class Operator {
   /** `after` is the last ball the operator had on screen, so a double tap cannot score twice. */
   score(matchId, { after, ...input }) {
     return this.locked(matchId, async (match) => {
-      if (!match.running) conflict('NOT_LIVE', 'Start the match before scoring.');
+      this.assertPlaying(match);
       const before = await this.state(match);
       if (after !== before.lastSeq) conflict('OUT_OF_DATE', 'The score has moved on. Check the last ball, then try again.');
       const { ball, state } = completeBall(before, scoreBall(before, { ...input, battingFirst: match.battingFirst }));

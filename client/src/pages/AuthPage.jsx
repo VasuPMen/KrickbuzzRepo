@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { Bowled, Stadium } from '../components/Stadium.jsx';
+import { Ground } from '../components/Ground.jsx';
 import { useAuth } from '../lib/auth.jsx';
 import { useTitle } from '../lib/hooks.js';
 
@@ -41,8 +41,7 @@ export function AuthPage({ mode }) {
   return (
     <main id="main" className="auth">
       <div className="auth-scene">
-        <Stadium />
-        <Bowled />
+        <Ground ball />
       </div>
       <div className="auth-form">
       <h1>{signup ? 'Sign up' : 'Log in'}</h1>
