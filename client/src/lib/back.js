@@ -6,3 +6,8 @@ export function backFrom(pathname, state) {
   const edit = pathname.match(/^\/operate\/([^/]+)\/edit\/?$/);
   return edit ? `/operate/${edit[1]}` : '/';
 }
+
+/** Where logging in leads: back to the page it was asked from, unless that page is only for admins. */
+export function landingFor(user, from = '/') {
+  return from.startsWith('/operate') && user.role !== 'admin' ? '/' : from;
+}

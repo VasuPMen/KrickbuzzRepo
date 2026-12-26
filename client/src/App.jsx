@@ -1,4 +1,4 @@
-import { Link, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Icon } from './components/Icon.jsx';
 import { useAuth } from './lib/auth.jsx';
 import { backFrom } from './lib/back.js';
@@ -38,8 +38,13 @@ export function App() {
 function Header() {
   const { user, logout } = useAuth();
   const { pathname, state } = useLocation();
+  const navigate = useNavigate();
   const back = backFrom(pathname, state);
   const from = pathname.startsWith('/match') ? pathname : '/';
+  const leave = () => {
+    if (pathname.startsWith('/operate')) navigate('/'); // nothing to see there once logged out
+    logout();
+  };
   return (
     <header className="top">
       {back && <Link to={back} className="back"><Icon name="back" /><span>Back</span></Link>}
@@ -51,7 +56,7 @@ function Header() {
         {user ? (
           <>
             <span className="who"><i aria-hidden="true">{[...user.name.trim()][0]?.toUpperCase()}</i><span>{user.name}</span>{user.role === 'admin' && <b className="tag">admin</b>}</span>
-            <button type="button" className="logout" onClick={logout}><Icon name="logout" /><span>Log out</span></button>
+            <button type="button" className="logout" onClick={leave}><Icon name="logout" /><span>Log out</span></button>
           </>
         ) : (
           <Link to="/login" state={{ from }} className="button small">Log in</Link>

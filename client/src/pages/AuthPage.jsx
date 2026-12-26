@@ -1,21 +1,20 @@
 import { useState } from 'react';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { Ground } from '../components/Ground.jsx';
 import { useAuth } from '../lib/auth.jsx';
+import { landingFor } from '../lib/back.js';
 import { useTitle } from '../lib/hooks.js';
 
 export function AuthPage({ mode }) {
   const signup = mode === 'signup';
   const { user, submit } = useAuth();
-  const navigate = useNavigate();
   const { state } = useLocation();
-  const from = state?.from || '/';
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   useTitle(`${signup ? 'Sign up' : 'Log in'} | Krikbuzz Live`);
 
-  if (user) return <Navigate to={from} replace />;
+  if (user) return <Navigate to={landingFor(user, state?.from)} replace />; // also right after submitting
 
   const field = (name) => ({
     id: name,
@@ -31,7 +30,6 @@ export function AuthPage({ mode }) {
     setError(null);
     try {
       await submit(mode, signup ? form : { email: form.email, password: form.password });
-      navigate(from, { replace: true });
     } catch (err) {
       setError(err.message);
       setBusy(false);
