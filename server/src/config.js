@@ -1,0 +1,49 @@
+
+import 'dotenv/config';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const num = (name, fallback) => {
+  const value = Number(process.env[name]);
+  return process.env[name] && Number.isFinite(value) ? value : fallback;
+};
+
+const production = process.env.NODE_ENV === 'production';
+
+/** In development, keep one generated secret on disk so restarts do not log everyone out. */
+function jwtSecret() {
+  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
+  if (production) throw new Error('JWT_SECRET must be set in production');
+  const dir = fileURLToPath(new URL('../.data/', import.meta.url));
+  const file = `${dir}jwt-secret`;
+  if (existsSync(file)) return readFileSync(file, 'utf8');
+  mkdirSync(dir, { recursive: true });
+  const secret = randomBytes(48).toString('base64url');
+  writeFileSync(file, secret, { mode: 0o600 });
+  return secret;
+}
+
+export const config = {
+  production,
+  port: num('PORT', 4000),
+  mongoUri: process.env.MONGODB_URI || null,
+  redisUrl: process.env.REDIS_URL || null,
+  jwtSecret: jwtSecret(),
+  jwtTtl: '7d',
+  admin: {
+    email: process.env.ADMIN_EMAIL || null,
+    password: process.env.ADMIN_PASSWORD || null,
+  },
+  // The contract promises a ball at least every 3 seconds; 2.5 leaves room for a slow write.
+  ballIntervalMs: num('BALL_INTERVAL_MS', 2500),
+  oversPerInnings: num('OVERS_PER_INNINGS', 20),
+  leaseMs: num('LEASE_MS', 6000),
+  ai: {
+    commentaryIntervalMs: num('AI_COMMENTARY_INTERVAL_MS', 5000),
+    // With nobody watching, use the built-in lines instead of spending LLM quota overnight.
+    saveQuotaWhenIdle: process.env.AI_SAVE_QUOTA_WHEN_IDLE !== 'false',
+  },
+  vapidSubject: process.env.VAPID_SUBJECT || 'https://github.com',
+  trustProxy: num('TRUST_PROXY', production ? 1 : 0),
+};

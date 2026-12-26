@@ -1,0 +1,54 @@
+import mongoose from 'mongoose';
+import { config } from './config.js';
+import { SEED_MATCHES } from './engine/teams.js';
+import { Ball, ChatMessage, InningsSummary, Match, Prediction, PushSubscription, Setting, User } from './models.js';
+import { hashPassword } from './services/passwords.js';
+
+let embedded = null;
+
+export async function connectDb() {
+  let uri = config.mongoUri;
+  if (!uri) {
+    if (config.production) throw new Error('MONGODB_URI must be set in production');
+    const { startEmbeddedMongo } = await import('./embeddedMongo.js');
+    console.log('[db] MONGODB_URI not set: starting embedded MongoDB (first run downloads it)');
+    embedded = await startEmbeddedMongo({ persist: true });
+    uri = embedded.uri;
+  }
+  mongoose.set('strictQuery', true);
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 15000, maxPoolSize: 30 });
+  // Unique indexes are part of correctness (one ball per seq, one prediction per over), so wait for them.
+  await Promise.all([Ball, ChatMessage, InningsSummary, Match, Prediction, PushSubscription, Setting, User].map((m) => m.init()));
+  await seed();
+  return uri;
+}
+
+export async function closeDb() {
+  await mongoose.disconnect();
+  if (embedded) await embedded.stop();
+  embedded = null;
+}
+
+async function seed() {
+  for (const m of SEED_MATCHES) {
+    await Match.updateOne(
+      { _id: m._id },
+      { $setOnInsert: { ...m, oversPerInnings: config.oversPerInnings, open: { game: 1, innings: 1, over: 0 } } },
+      { upsert: true },
+    );
+  }
+  const { email, password } = config.admin;
+  if (email && password) {
+    const normalised = email.trim().toLowerCase();
+    const existing = await User.findOne({ email: normalised });
+    if (!existing) {
+      await User.create({ email: normalised, name: 'Match Admin', passwordHash: await hashPassword(password), role: 'admin' });
+      console.log('[db] admin account created from ADMIN_EMAIL');
+    } else if (existing.role !== 'admin') {
+      // Someone could have signed up with this address first, so the password is reset as well.
+      existing.role = 'admin';
+      existing.passwordHash = await hashPassword(password);
+      await existing.save();
+    }
+  }
+}

@@ -1,0 +1,44 @@
+import { currentInnings } from '@krikbuzz/shared';
+import { summariseInnings } from './ai/summary.js';
+import { InningsSummary } from './models.js';
+import { leaderboard, settleOver, voidRemaining } from './services/predictions.js';
+import { pushWicket } from './services/push.js';
+
+/**
+ * What follows a ball once fans already have it. Runs only on the instance bowling the match.
+ * Each job fails alone, and none can delay the next ball.
+ */
+export function createAfterBall({ bus, llm, commentary }) {
+  const job = (name, fn) => fn().catch((err) => console.error(`[after-ball] ${name}:`, err.message));
+
+  return ({ matchId, ball, state }) => {
+    commentary.push({ ...ball, matchId });
+
+    if (ball.wicket) {
+      const team = state.teams.find((t) => t.id === ball.battingTeam);
+      job('push', () => pushWicket(matchId, ball, team.name));
+    }
+
+    if (ball.overComplete || ball.inningsComplete) {
+      const over = currentInnings(state).overs.at(-1);
+      const key = { matchId, game: ball.game, innings: ball.innings };
+      job('predictions', async () => {
+        const settled = await settleOver({ ...key, over: over.over, runs: over.runs });
+        if (ball.inningsComplete) await voidRemaining(key);
+        bus.publish({
+          type: 'over_scored', ...key, over: over.over, runs: over.runs,
+          leaderboard: settled ? await leaderboard(matchId, { limit: 50 }) : null,
+        });
+      });
+    }
+
+    if (ball.inningsComplete) {
+      job('summary', async () => {
+        const inn = currentInnings(state);
+        const summary = { game: ball.game, innings: ball.innings, battingTeam: inn.battingTeam, ...(await summariseInnings(state, inn, llm)) };
+        await InningsSummary.updateOne({ matchId, game: ball.game, innings: ball.innings }, { $setOnInsert: summary }, { upsert: true });
+        bus.publish({ type: 'summary', matchId, summary });
+      });
+    }
+  };
+}

@@ -1,0 +1,116 @@
+import mongoose from 'mongoose';
+import { BUCKETS } from '@krikbuzz/shared';
+
+const { Schema, model } = mongoose;
+const { Mixed, ObjectId } = Schema.Types;
+
+const userSchema = new Schema({
+  email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+  name: { type: String, required: true, trim: true, maxlength: 40 },
+  passwordHash: { type: String, required: true, select: false },
+  role: { type: String, enum: ['fan', 'admin'], default: 'fan' },
+}, { timestamps: true });
+userSchema.methods.toPublic = function toPublic() {
+  return { id: String(this._id), email: this.email, name: this.name, role: this.role };
+};
+export const User = model('User', userSchema);
+
+export const Match = model('Match', new Schema({
+  _id: String,
+  title: String,
+  venue: String,
+  teams: [String],
+  oversPerInnings: { type: Number, default: 20 },
+  loop: { type: Boolean, default: false },
+  running: { type: Boolean, default: false },
+  intervalMs: { type: Number, default: null },
+  // First seq of the game in progress, so a client can load just this scorecard.
+  gameStartSeq: { type: Number, default: 1 },
+  // The single over fans may predict. Moved on *before* that over's first ball is stored.
+  open: { type: Mixed, default: null },
+  // Which server instance is bowling. Expires, so another can take over after a crash.
+  lease: { owner: { type: String, default: null }, until: { type: Date, default: new Date(0) } },
+}, { timestamps: true, minimize: false }));
+
+const ballSchema = new Schema({
+  matchId: { type: String, required: true },
+  seq: { type: Number, required: true },
+  game: Number,
+  innings: Number,
+  over: Number,
+  ball: Number,
+  label: String,
+  legal: Boolean,
+  battingTeam: String,
+  bowlingTeam: String,
+  striker: Mixed,
+  nonStriker: Mixed,
+  bowler: Mixed,
+  runs: Number,
+  batRuns: Number,
+  extras: Number,
+  extraType: String,
+  boundary: Number,
+  freeHit: Boolean,
+  wicket: Mixed,
+  score: Mixed,
+  overComplete: Boolean,
+  inningsComplete: Boolean,
+  matchComplete: Boolean,
+  result: String,
+  ts: String,
+  commentary: { type: Mixed, default: null },
+}, { versionKey: false });
+// Replay reads by this index; it is also the fence that stops two simulators writing one seq.
+ballSchema.index({ matchId: 1, seq: 1 }, { unique: true });
+export const Ball = model('Ball', ballSchema);
+
+const predictionSchema = new Schema({
+  matchId: { type: String, required: true },
+  game: { type: Number, required: true },
+  innings: { type: Number, required: true },
+  over: { type: Number, required: true },
+  user: { type: ObjectId, ref: 'User', required: true },
+  name: String,
+  bucket: { type: String, enum: BUCKETS, required: true },
+  status: { type: String, enum: ['pending', 'scored', 'void'], default: 'pending' },
+  points: { type: Number, default: 0 },
+  overRuns: { type: Number, default: null },
+}, { timestamps: true });
+// The database, not a read-then-write check, enforces one prediction per fan per over.
+predictionSchema.index({ matchId: 1, game: 1, innings: 1, over: 1, user: 1 }, { unique: true });
+predictionSchema.index({ matchId: 1, status: 1, game: 1 });
+predictionSchema.index({ user: 1, matchId: 1, createdAt: -1 });
+export const Prediction = model('Prediction', predictionSchema);
+
+const chatSchema = new Schema({
+  matchId: { type: String, required: true },
+  user: { type: ObjectId, ref: 'User', required: true },
+  name: String,
+  role: String,
+  text: { type: String, required: true, maxlength: 300 },
+}, { timestamps: { createdAt: true, updatedAt: false } });
+chatSchema.index({ matchId: 1, _id: -1 });
+export const ChatMessage = model('ChatMessage', chatSchema);
+
+const summarySchema = new Schema({
+  matchId: String,
+  game: Number,
+  innings: Number,
+  battingTeam: String,
+  headline: String,
+  highlights: [String],
+  source: String,
+}, { timestamps: true });
+summarySchema.index({ matchId: 1, game: 1, innings: 1 }, { unique: true });
+export const InningsSummary = model('InningsSummary', summarySchema);
+
+const pushSchema = new Schema({
+  matchId: { type: String, required: true },
+  endpoint: { type: String, required: true },
+  keys: { p256dh: String, auth: String },
+}, { timestamps: true });
+pushSchema.index({ matchId: 1, endpoint: 1 }, { unique: true });
+export const PushSubscription = model('PushSubscription', pushSchema);
+
+export const Setting = model('Setting', new Schema({ _id: String, value: Mixed }));

@@ -1,0 +1,91 @@
+import { createServer } from 'node:http';
+import { createAfterBall } from './afterBall.js';
+import { CommentaryQueue } from './ai/commentary.js';
+import { Llm } from './ai/llm.js';
+import { createApp } from './app.js';
+import { config } from './config.js';
+import { closeDb, connectDb } from './db.js';
+import { Ball, Match } from './models.js';
+import { Bus } from './realtime/bus.js';
+import { Hub } from './realtime/hub.js';
+import { createSocketIo } from './realtime/socketIo.js';
+import { createWsTransport } from './realtime/wsServer.js';
+import { ballStore } from './services/ballStore.js';
+import { settleLeftovers } from './services/predictions.js';
+import { initPush } from './services/push.js';
+import { RateLimiter } from './services/rateLimiter.js';
+import { Simulator } from './services/simulator.js';
+
+/** Remembers when a match was last looked at over REST, so AI quota is not spent on an empty room. */
+function createActivity() {
+  const seen = new Map();
+  return {
+    touch: (matchId) => seen.set(matchId, Date.now()),
+    recent: (matchId) => Date.now() - (seen.get(matchId) || 0) < 60_000,
+  };
+}
+
+export async function startServer({ port = config.port, llm = new Llm() } = {}) {
+  await connectDb();
+  await initPush();
+
+  const bus = new Bus();
+  await bus.connect(config.redisUrl);
+  const hub = new Hub({ bus, store: ballStore });
+  const limiter = new RateLimiter({ redis: bus.pub });
+  const activity = createActivity();
+
+  const commentary = new CommentaryQueue({
+    llm,
+    intervalMs: config.ai.commentaryIntervalMs,
+    useLlm: (matchId) => !config.ai.saveQuotaWhenIdle || hub.viewers(matchId) > 0 || activity.recent(matchId),
+    async save(ball, { text, source }) {
+      await Ball.updateOne({ matchId: ball.matchId, seq: ball.seq }, { $set: { commentary: { text, source } } });
+      bus.publish({ type: 'commentary', matchId: ball.matchId, seq: ball.seq, text, source });
+    },
+  });
+
+  const app = createApp({ hub, bus, limiter, llm, activity });
+  const http = createServer(app);
+  const io = createSocketIo(http, hub);
+  const ws = createWsTransport(hub);
+  http.on('upgrade', (req, socket, head) => {
+    const { pathname } = new URL(req.url, 'http://localhost');
+    if (pathname === '/ws' || pathname === '/ws/') ws.handleUpgrade(req, socket, head);
+    else if (!pathname.startsWith('/socket.io')) socket.destroy();
+  });
+
+  // Load rooms before the first ball, so this instance never starts behind.
+  const matches = await Match.find({}, { _id: 1 }).lean();
+  await Promise.all(matches.map((m) => hub.room(m._id)));
+  for (const m of matches) settleLeftovers(m._id).catch((err) => console.error('[predictions]', err.message));
+
+  await new Promise((resolve, reject) => {
+    http.once('error', reject);
+    http.listen(port, resolve);
+  });
+  const simulator = new Simulator({ bus, config, onBall: createAfterBall({ bus, llm, commentary }) });
+  await simulator.start();
+
+  const actualPort = http.address().port;
+  console.log(`[server] http://localhost:${actualPort} (AI: ${llm.available ? llm.providers.map((p) => p.name).join(', ') : 'no key set, using built-in fallbacks'})`);
+
+  return {
+    port: actualPort,
+    hub,
+    bus,
+    simulator,
+    async close() {
+      // Give up the lease first, so another instance is bowling before fans reconnect.
+      await simulator.close();
+      commentary.close();
+      ws.close();
+      hub.close();
+      io.disconnectSockets(true);
+      await io.close(); // also closes the HTTP server
+      limiter.close();
+      bus.close();
+      await closeDb();
+    },
+  };
+}

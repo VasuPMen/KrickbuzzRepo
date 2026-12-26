@@ -1,0 +1,136 @@
+import { cleanLine, findUngrounded } from './guard.js';
+
+const EXTRA_NAMES = { wide: 'wide', noball: 'no-ball', bye: 'bye', legbye: 'leg-bye' };
+
+/** What the model is told about a ball. Nothing outside the ball itself. */
+export function ballFacts(ball) {
+  const outcome = ball.wicket
+    ? `WICKET: ${ball.wicket.playerOut.name} out ${ball.wicket.kind}${ball.wicket.fielder ? `, fielder ${ball.wicket.fielder}` : ''}`
+    : [
+      ball.boundary === 4 && 'FOUR (4)',
+      ball.boundary === 6 && 'SIX (6)',
+      ball.extraType && `${EXTRA_NAMES[ball.extraType]}, ${ball.extras} extra`,
+      `${ball.runs} ${ball.runs === 1 ? 'run' : 'runs'}`,
+    ].filter(Boolean).join(', ');
+  return [
+    `seq ${ball.seq}: ball ${ball.label}`,
+    `${ball.bowler.name} to ${ball.striker.name}`,
+    outcome,
+    ball.freeHit && 'free hit',
+    `score now ${ball.score.runs}/${ball.score.wickets}`,
+  ].filter(Boolean).join('; ');
+}
+
+const LINES = {
+  dot: ['{bowler} keeps it tight, no run for {striker}.', 'Dot ball. {striker} finds the fielder.', 'Nothing doing there, {striker} defends against {bowler}.', 'Good delivery from {bowler}, {striker} cannot get it away.'],
+  one: ['{striker} works {bowler} away for a single.', 'Just a single as {striker} rotates the strike.', 'Pushed into the gap by {striker} and they take a single.'],
+  many: ['{striker} finds the gap off {bowler} and they run {runs}.', 'Good running! {runs} more for {striker}.'],
+  four: ['FOUR! {striker} beats the field off {bowler}.', 'FOUR! {striker} finds the rope, {bowler} can only watch.', 'Cracked away by {striker}, that races off for FOUR!'],
+  six: ['SIX! {striker} launches {bowler} into the crowd!', 'SIX! {striker} has got hold of that one!', 'Up, up and away! {striker} goes big off {bowler} for SIX!'],
+  wide: ['Wide from {bowler}, the total moves to {total}.', '{bowler} strays and the umpire signals wide.'],
+  noball: ['No-ball from {bowler}! A free hit is coming up.', '{bowler} oversteps. No-ball, and a free hit to follow.'],
+  bye: ['Past everyone, and they sneak a bye.', 'Byes signalled, nothing off the bat of {striker}.'],
+  legbye: ['Off the pads of {striker}, leg-bye taken.', 'Leg-bye, {striker} did not get bat on it.'],
+  bowled: ['BOWLED! {bowler} crashes one through {out}!', 'Timber! {out} is bowled by {bowler}.'],
+  caught: ['OUT! {out} is caught by {fielder} off {bowler}.', 'In the air and taken! {fielder} holds on, {out} has to go.'],
+  lbw: ['LBW! {bowler} traps {out} in front.', 'Up goes the finger! {out} is lbw to {bowler}.'],
+  'run out': ['RUN OUT! {fielder} catches {out} short of the crease.', 'A mix-up, and {out} is run out by {fielder}.'],
+  stumped: ['STUMPED! {out} is out of the crease and {fielder} is quick.', '{out} is beaten by {bowler}, and {fielder} whips off the bails.'],
+};
+
+/** A line written by code, for when no LLM is available or its line failed the guard. */
+export function builtInLine(ball) {
+  let key = 'many';
+  if (ball.wicket) key = ball.wicket.kind;
+  else if (ball.extraType) key = ball.extraType;
+  else if (ball.boundary) key = ball.boundary === 4 ? 'four' : 'six';
+  else if (ball.runs === 0) key = 'dot';
+  else if (ball.runs === 1) key = 'one';
+  const options = LINES[key];
+  const values = {
+    striker: ball.striker.name,
+    bowler: ball.bowler.name,
+    out: ball.wicket?.playerOut.name,
+    fielder: ball.wicket?.fielder,
+    runs: ball.runs,
+    total: `${ball.score.runs}/${ball.score.wickets}`,
+  };
+  return options[ball.seq % options.length].replace(/\{(\w+)\}/g, (_, k) => values[k]);
+}
+
+const SYSTEM = `You are a lively cricket commentator. For each ball below, write exactly one line of commentary, at most 22 words.
+Rules:
+- Use only what the ball data says. Do not mention any other number, player, record, milestone, crowd size, speed or shot distance.
+- Write numbers exactly as given, as digits.
+- Do not repeat the ball number or "seq".
+- Vary the wording between balls.
+Reply with JSON only: {"lines":[{"seq":<seq>,"text":"<line>"}]}`;
+
+/**
+ * Writes one line per ball, off to the side of the live feed: balls wait here, never the other
+ * way round. Balls that arrive while a request is in flight share the next one, so a slow or
+ * rate-limited model means later commentary, not more requests.
+ */
+export class CommentaryQueue {
+  constructor({ llm, save, intervalMs = 5000, maxBatch = 8, useLlm = () => true }) {
+    this.llm = llm;
+    this.save = save; // (ball, { text, source })
+    this.intervalMs = intervalMs;
+    this.maxBatch = maxBatch;
+    this.useLlm = useLlm;
+    this.pending = [];
+    this.running = false;
+  }
+
+  push(ball) {
+    this.pending.push(ball);
+    if (!this.running) this.run();
+  }
+
+  async run() {
+    this.running = true;
+    while (this.pending.length && !this.closed) {
+      const started = Date.now();
+      const batch = this.pending.splice(0, this.maxBatch);
+      const withLlm = this.llm.available && this.useLlm(batch[0].matchId);
+      try {
+        await this.write(batch, withLlm);
+      } catch (err) {
+        console.error('[commentary]', err.message);
+      }
+      const wait = withLlm ? this.intervalMs - (Date.now() - started) : 0;
+      if (wait > 0) await new Promise((r) => { this.wake = r; setTimeout(r, wait).unref(); });
+    }
+    this.running = false;
+  }
+
+  async write(batch, withLlm) {
+    const lines = withLlm ? await this.ask(batch) : new Map();
+    for (const ball of batch) {
+      const text = lines.get(`${ball.matchId}:${ball.seq}`);
+      await this.save(ball, text ? { text, source: 'ai' } : { text: builtInLine(ball), source: 'built-in' });
+    }
+  }
+
+  async ask(batch) {
+    const good = new Map();
+    // seq repeats across matches, so each request covers a single match.
+    for (const matchId of new Set(batch.map((b) => b.matchId))) {
+      const balls = batch.filter((b) => b.matchId === matchId);
+      const reply = await this.llm.json({
+        system: SYSTEM, user: balls.map(ballFacts).join('\n'), maxTokens: 300 + balls.length * 90, timeoutMs: 8000, background: true,
+      });
+      for (const line of Array.isArray(reply?.lines) ? reply.lines : []) {
+        const ball = balls.find((b) => b.seq === Number(line?.seq));
+        const text = cleanLine(line?.text, 220);
+        if (ball && text && !findUngrounded(text, ballFacts(ball))) good.set(`${matchId}:${ball.seq}`, text);
+      }
+    }
+    return good;
+  }
+
+  close() {
+    this.closed = true;
+    this.wake?.();
+  }
+}
