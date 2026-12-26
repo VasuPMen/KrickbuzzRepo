@@ -52,7 +52,7 @@ Fans see only matches an operator creates, and only what the operator enters. Lo
 2. **Toss**, then **Start match**.
 3. Choose the two batters and the bowler, and tap the runs for each ball. Wides, no-balls, byes, leg-byes and wickets have their own buttons. Totals, overs, rates and player figures are worked out from the balls.
 4. **Undo last ball** corrects a mistake on every fan's screen, and scores that over's predictions again.
-5. **Add prediction** asks fans a question. Runs, wickets, fours or sixes in a coming over lock when that over starts and are scored from the balls. Your own question stays open until you stop it, and you tap the right answer. A switch also asks for the runs in every over, as the demo match does.
+5. **Add prediction** asks fans a question. Runs, wickets, fours or sixes in a coming over lock when that over starts and are scored from the balls. You type 2 to 10 answers yourself; if none of them matches the result, nobody scores. Your own question stays open until you stop it, and you tap the right answer. A switch also asks for the runs in every over, as the demo match does.
 
 The brief also asks for a match with id `demo` that a simulator keeps live for the tests. It runs in the background at `/match/demo`, is labelled as simulated, and is not listed on the site. `GET /api/matches` returns it with `"manual": false`.
 

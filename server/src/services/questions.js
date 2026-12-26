@@ -12,6 +12,7 @@ import { Answer, Ball, Match, Question } from '../models.js';
  */
 const DUPLICATE_KEY = 11000;
 const MAX_ACTIVE = 20;
+const MAX_OPTIONS = 10;
 const bad = (code, message) => { throw new HttpError(400, code, message); };
 const conflict = (code, message) => { throw new HttpError(409, code, message); };
 
@@ -45,21 +46,22 @@ function readText(value, max, what) {
   return text;
 }
 
-/** "0-5", "3" and "11+" as numbers. Together they must cover every possible count exactly once. */
+/** "0-5", "3" and "11+" as numbers, in any order. No result may have two right answers; one may have none. */
 export function readRanges(options) {
-  let next = 0;
-  return options.map((option, i) => {
+  const ranges = options.map((option) => {
     const m = /^(\d{1,3})(?:\s*[-–]\s*(\d{1,3})|\s*(\+))?$/.exec(option);
-    if (!m) bad('BAD_OPTIONS', `Write "${option}" as a number (2), a range (0-5) or a number and up (11+).`);
+    if (!m) bad('BAD_OPTIONS', `Write "${option}" as a number, a range with "-", or a number followed by "+". For answers in words, choose "My own question".`);
     const min = Number(m[1]);
-    const last = i === options.length - 1;
-    if (min !== next) bad('BAD_OPTIONS', `"${option}" should start at ${next}, so that every result has one answer.`);
-    if (last !== Boolean(m[3])) bad('BAD_OPTIONS', last ? `End with an answer like "${min}+", to cover anything higher.` : 'Only the last answer can end with "+".');
     const max = m[3] ? null : Number(m[2] ?? min);
     if (max !== null && max < min) bad('BAD_OPTIONS', `"${option}" is the wrong way round.`);
-    next = (max ?? 0) + 1;
     return { min, max };
   });
+  const order = ranges.map((r, i) => i).sort((a, b) => ranges[a].min - ranges[b].min);
+  order.slice(1).forEach((b, n) => {
+    const a = order[n];
+    if (ranges[a].max === null || ranges[a].max >= ranges[b].min) bad('BAD_OPTIONS', `"${options[a]}" and "${options[b]}" overlap. Only one answer can be right.`);
+  });
+  return ranges;
 }
 
 /** Check what the operator typed and turn it into what a question stores. */
@@ -67,7 +69,7 @@ export function readQuestion(body, match) {
   const { subject, points = 10 } = body;
   if (subject !== 'custom' && !Object.hasOwn(COUNT, subject)) bad('BAD_SUBJECT', 'Choose what to ask about.');
   if (!Number.isInteger(points) || points < 1 || points > 100) bad('BAD_POINTS', 'Points must be from 1 to 100.');
-  if (!Array.isArray(body.options) || body.options.length < 2 || body.options.length > 6) bad('BAD_OPTIONS', 'Give 2 to 6 answers.');
+  if (!Array.isArray(body.options) || body.options.length < 2 || body.options.length > MAX_OPTIONS) bad('BAD_OPTIONS', `Give 2 to ${MAX_OPTIONS} answers.`);
   const options = body.options.map((o) => readText(o, 40, 'each answer'));
   if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) bad('BAD_OPTIONS', 'Two answers are the same.');
   if (subject === 'custom') {
@@ -126,7 +128,7 @@ export async function closeQuestion(question) {
   return Question.findByIdAndUpdate(question._id, { $set: { closed: true } }, { returnDocument: 'after' }).lean();
 }
 
-/** Safe to run again: the same answer gives the same points, and a corrected one replaces them. */
+/** An answer of null means none of them was right. Safe to run again: the same answer gives the same points, and a corrected one replaces them. */
 async function settle(question, answer, result = null) {
   const { _id } = question;
   await Question.updateOne({ _id }, { $set: { closed: true } });
@@ -164,7 +166,8 @@ export async function settleQuestions(matchId) {
     const last = balls.at(-1);
     if (last && (last.overComplete || last.inningsComplete)) {
       const count = COUNT[q.subject](balls);
-      changed.push(await settle(q, q.ranges.findIndex((r) => count >= r.min && (r.max === null || count <= r.max)), count));
+      const right = q.ranges.findIndex((r) => count >= r.min && (r.max === null || count <= r.max));
+      changed.push(await settle(q, right === -1 ? null : right, count));
     } else if (!last && await Ball.exists({ matchId, innings: q.innings, inningsComplete: true })) {
       changed.push(await cancel(q)); // the innings ended before this over
     }

@@ -195,10 +195,15 @@ describe('predictions the operator adds', () => {
     expect((await ask('demo', wickets)).status).toBe(409);
   });
 
-  it('refuses answers that leave a result with no home', async () => {
+  it('takes any answers the operator types, unless two could both be right', async () => {
     const { id } = await create();
-    for (const options of [['0'], ['1', '2+'], ['0', '2+'], ['0-5', '5+'], ['0', '1'], ['0+', '1+'], ['0', 'lots'], ['0', '0'], ['0', '3-1', '4+']]) {
+    for (const options of [['0'], ['', ''], ['0-5', '5+'], ['5+', '0-5'], ['0+', '1+'], ['0', 'lots'], ['0', '0'], ['0', '3-1', '4+'], Array.from({ length: 11 }, (_, i) => `${i}`)]) {
       expect((await ask(id, { ...wickets, options })).status, options.join()).toBe(400);
+    }
+    for (const options of [['1', '2+'], ['0', '3'], ['11+', '6-10', '0-5'], Array.from({ length: 10 }, (_, i) => `${i}`)]) {
+      const res = await ask(id, { ...wickets, options });
+      expect(res.status, options.join()).toBe(201);
+      expect(res.body.question.options).toEqual(options);
     }
     expect((await ask(id, { ...wickets, over: 1 })).status).toBe(400); // a one-over match
     expect((await ask(id, { subject: 'custom', text: ' ', options: ['Yes', 'No'] })).status).toBe(400);
@@ -238,6 +243,20 @@ describe('predictions the operator adds', () => {
     // One more wicket ends the innings, so the sixes are counted for the over as far as it went.
     await score(id, { strikerId: '1-2', nonStrikerId: '1-4', bowlerId: '2-2', wicket: { kind: 'bowled' } });
     expect((await list(id, late.token)).find((q) => q.id === later.id)).toMatchObject({ status: 'settled', result: 0, mine: { points: 10 } });
+  });
+
+  it('gives nobody points when no answer matches, and scores it again after an undo', async () => {
+    const { id } = await create({ oversPerInnings: 2 });
+    const fan = await api.fan();
+    const { question } = (await ask(id, { subject: 'runs', innings: 1, over: 0, options: ['12+', '3'] })).body;
+    await answer(id, question, 1, fan.token);
+    await start(id);
+    for (let i = 0; i < 6; i += 1) await score(id, {});
+    const mine = async () => (await list(id, fan.token))[0];
+    expect(await mine()).toMatchObject({ status: 'settled', answer: null, result: 0, mine: { status: 'scored', points: 0 } });
+    await api.post(`/api/matches/${id}/undo`, { seq: 6 }, admin);
+    await score(id, { runs: 3 });
+    expect(await mine()).toMatchObject({ status: 'settled', answer: 1, result: 3, mine: { status: 'scored', points: 10 } });
   });
 
   it('cancels a question about an over that is never bowled', async () => {

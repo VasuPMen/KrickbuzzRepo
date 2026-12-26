@@ -4,13 +4,14 @@ import { api } from '../lib/api.js';
 import { isTaking } from './Questions.jsx';
 
 const SUBJECTS = [
-  ['wickets', 'Wickets in an over', ['0', '1', '2+']],
-  ['runs', 'Runs in an over', ['0-5', '6-10', '11+']],
-  ['fours', 'Fours in an over', ['0', '1', '2+']],
-  ['sixes', 'Sixes in an over', ['0', '1', '2+']],
-  ['custom', 'My own question', ['Yes', 'No']],
+  ['wickets', 'Wickets in an over'],
+  ['runs', 'Runs in an over'],
+  ['fours', 'Fours in an over'],
+  ['sixes', 'Sixes in an over'],
+  ['custom', 'My own question'],
 ];
-const defaults = (subject) => SUBJECTS.find(([s]) => s === subject)[2];
+const MIN_ANSWERS = 2;
+const MAX_ANSWERS = 10;
 
 /** Every over that has not started: the rest of this innings, then the next one. */
 function oversLeft(game) {
@@ -88,7 +89,7 @@ export function QuestionDesk({ match, game, questions, online, notify }) {
         ))}
         {settled.map((q) => (
           <li key={q.id}>
-            <p><b>{q.text}</b> <span className="muted">Answer: {q.options[q.answer]}</span></p>
+            <p><b>{q.text}</b> <span className="muted">{q.answer === null ? `None of the answers was right (${q.result})` : `Answer: ${q.options[q.answer]}`}</span></p>
             {q.subject === 'custom' && (
               <div className="actions" role="group" aria-label={`Change the answer to ${q.text}`}>
                 <span className="muted">Change to:</span>
@@ -108,7 +109,7 @@ function AddQuestion({ overs, disabled, onAdd, onCancel }) {
   const [subject, setSubject] = useState(overs.length ? 'wickets' : 'custom');
   const [text, setText] = useState('');
   const [when, setWhen] = useState('');
-  const [options, setOptions] = useState(defaults(overs.length ? 'wickets' : 'custom'));
+  const [options, setOptions] = useState(['', '']);
   const [points, setPoints] = useState('10');
   const custom = subject === 'custom';
   // The chosen over may have started while the form was open: fall back to the next one.
@@ -123,7 +124,7 @@ function AddQuestion({ overs, disabled, onAdd, onCancel }) {
       <div className="pair">
         <div>
           <label htmlFor="q-subject">Ask about</label>
-          <select id="q-subject" value={subject} onChange={(e) => { setSubject(e.target.value); setOptions(defaults(e.target.value)); }}>
+          <select id="q-subject" value={subject} onChange={(e) => setSubject(e.target.value)}>
             {SUBJECTS.filter(([s]) => s === 'custom' || overs.length).map(([s, label]) => <option key={s} value={s}>{label}</option>)}
           </select>
         </div>
@@ -145,21 +146,24 @@ function AddQuestion({ overs, disabled, onAdd, onCancel }) {
       {custom && (
         <div>
           <label htmlFor="q-text">Question</label>
-          <input id="q-text" value={text} required maxLength={120} autoComplete="off" placeholder="Who will win the match?" onChange={(e) => setText(e.target.value)} />
+          <input id="q-text" value={text} required maxLength={120} autoComplete="off" onChange={(e) => setText(e.target.value)} />
         </div>
       )}
       <fieldset>
         <legend>Answers</legend>
-        {!custom && <p className="muted">Use a number (1), a range (0-5), and end with a number and up (11+).</p>}
+        {!custom && <p className="muted">Type a number, a range with “-” between two numbers, or a number followed by “+” for that many or more. If no answer matches the result, nobody gets points.</p>}
         <div className="answers">
           {options.map((option, i) => (
-            // Answers are only ever added or removed at the end, so the position identifies them.
-            <input key={i} aria-label={`Answer ${i + 1}`} value={option} required maxLength={40} autoComplete="off" onChange={(e) => setOptions(options.map((o, n) => (n === i ? e.target.value : o)))} />
+            // The inputs hold no state of their own, so the position is a safe key.
+            <div key={i} className="answer">
+              <label htmlFor={`q-answer-${i}`}>Answer {i + 1}</label>
+              <input id={`q-answer-${i}`} value={option} required maxLength={40} autoComplete="off" onChange={(e) => setOptions(options.map((o, n) => (n === i ? e.target.value : o)))} />
+              {options.length > MIN_ANSWERS && <button type="button" className="link" aria-label={`Remove answer ${i + 1}`} onClick={() => setOptions(options.filter((o, n) => n !== i))}>Remove</button>}
+            </div>
           ))}
         </div>
         <div className="actions">
-          {options.length < 6 && <button type="button" className="link" onClick={() => setOptions([...options, ''])}>Add an answer</button>}
-          {options.length > 2 && <button type="button" className="link" onClick={() => setOptions(options.slice(0, -1))}>Remove the last</button>}
+          {options.length < MAX_ANSWERS && <button type="button" className="link" onClick={() => setOptions([...options, ''])}>Add an answer</button>}
         </div>
       </fieldset>
       <div className="actions">

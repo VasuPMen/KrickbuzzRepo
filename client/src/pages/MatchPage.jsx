@@ -62,7 +62,7 @@ function MatchCentre({ id }) {
       if (!old && question.status === 'open') notify(`New prediction: ${question.text}`);
       if (old?.mine && question.status === 'settled') {
         const won = old.mine.option === question.answer;
-        notify(won ? `${question.text} You were right, ${question.points} points!` : `${question.text} The answer was ${question.options[question.answer]}.`, won ? 'good' : '');
+        notify(won ? `${question.text} You were right, ${question.points} points!` : `${question.text} ${question.answer === null ? `There ${question.result === 1 ? 'was' : 'were'} ${question.result}, so nobody was right` : `The answer was ${question.options[question.answer]}`}.`, won ? 'good' : '');
       }
       asked.upsert(question);
       if (leaderboard) setBoard(leaderboard);
