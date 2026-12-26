@@ -281,3 +281,17 @@ describe('AI', () => {
     expect((await ask('')).status).toBe(400);
   });
 });
+
+describe.skipIf(LIVE)('history limit', () => {
+  it('removes only the oldest balls, and only of that match', async () => {
+    const { Ball } = await import('../../src/models.js');
+    const { ballStore } = await import('../../src/services/ballStore.js');
+    const rows = (matchId) => Array.from({ length: 30 }, (_, i) => ({ matchId, seq: i + 1 }));
+    await Ball.collection.insertMany([...rows('old-a'), ...rows('old-b')]);
+    expect(await ballStore.prune('old-a', 30, 0)).toBe(0);
+    expect(await ballStore.prune('old-a', 30, 30)).toBe(0);
+    expect(await ballStore.prune('old-a', 30, 10)).toBe(20);
+    expect((await ballStore.ballsSince('old-a', 0, 100)).map((b) => b.seq)).toEqual([21, 22, 23, 24, 25, 26, 27, 28, 29, 30]);
+    expect(await ballStore.ballsSince('old-b', 0, 100)).toHaveLength(30);
+  });
+});

@@ -17,6 +17,12 @@ export const ballStore = {
     return docs.reverse().map(wire(matchId));
   },
 
+  /** A looping match never ends, so a small database needs a limit. Removes the oldest balls first. */
+  async prune(matchId, lastSeq, keep) {
+    if (!keep || lastSeq <= keep) return 0;
+    return (await Ball.deleteMany({ matchId, seq: { $lte: lastSeq - keep } })).deletedCount;
+  },
+
   async ballsOfGame(matchId, game) {
     const docs = await Ball.find({ matchId, game }, FIELDS).sort({ seq: 1 }).lean();
     return docs.map(wire(matchId));

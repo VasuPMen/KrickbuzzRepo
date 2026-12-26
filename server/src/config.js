@@ -38,6 +38,8 @@ export const config = {
   // The contract promises a ball at least every 3 seconds; 2.5 leaves room for a slow write.
   ballIntervalMs: num('BALL_INTERVAL_MS', 2500),
   oversPerInnings: num('OVERS_PER_INNINGS', 20),
+  // Keep only this many of a match's newest balls (0 keeps all). At least a few whole games stay.
+  historyBalls: num('HISTORY_BALLS', 0) > 0 ? Math.max(num('HISTORY_BALLS', 0), 2000) : 0,
   leaseMs: num('LEASE_MS', 6000),
   ai: {
     commentaryIntervalMs: num('AI_COMMENTARY_INTERVAL_MS', 10_000),

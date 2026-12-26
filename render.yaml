@@ -1,10 +1,13 @@
 # Render Blueprint. MONGODB_URI comes from MongoDB Atlas (Render has no managed MongoDB).
-# Use a plan that does not sleep: the demo match must stay live with nobody connected.
+# The free plan sleeps after 15 minutes without incoming traffic, and takes about a minute to wake.
+# The match continues from its last stored ball. To keep it live, have an uptime monitor open
+# /api/health every 5 minutes, or change the plan to starter.
 services:
   - type: web
     name: krikbuzz-live
     runtime: node
-    plan: starter
+    plan: free
+    region: singapore # the closest to a database in Mumbai; cannot be changed later
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
@@ -13,6 +16,9 @@ services:
         value: production
       - key: NODE_VERSION
         value: "22"
+      # About 14 hours of play, so the looping match cannot fill a free 512 MB database.
+      - key: HISTORY_BALLS
+        value: "20000"
       - key: JWT_SECRET
         generateValue: true
       - { key: MONGODB_URI, sync: false }

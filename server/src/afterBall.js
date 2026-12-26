@@ -1,6 +1,7 @@
 import { currentInnings } from '@krikbuzz/shared';
 import { summariseInnings } from './ai/summary.js';
 import { InningsSummary } from './models.js';
+import { ballStore } from './services/ballStore.js';
 import { leaderboard, settleOver, voidRemaining } from './services/predictions.js';
 import { pushWicket } from './services/push.js';
 
@@ -8,7 +9,7 @@ import { pushWicket } from './services/push.js';
  * What follows a ball once fans already have it. Runs only on the instance bowling the match.
  * Each job fails alone, and none can delay the next ball.
  */
-export function createAfterBall({ bus, llm, commentary }) {
+export function createAfterBall({ bus, llm, commentary, historyBalls = 0 }) {
   const job = (name, fn) => fn().catch((err) => console.error(`[after-ball] ${name}:`, err.message));
 
   return ({ matchId, ball, state }) => {
@@ -31,6 +32,8 @@ export function createAfterBall({ bus, llm, commentary }) {
         });
       });
     }
+
+    if (ball.matchComplete) job('history', () => ballStore.prune(matchId, ball.seq, historyBalls));
 
     if (ball.inningsComplete) {
       job('summary', async () => {

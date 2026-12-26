@@ -66,7 +66,7 @@ export async function startServer({ port = config.port, llm = new Llm() } = {}) 
   const simulator = new Simulator({
     bus,
     config,
-    onBall: createAfterBall({ bus, llm, commentary }),
+    onBall: createAfterBall({ bus, llm, commentary, historyBalls: config.historyBalls }),
     async onTakeOver({ matchId, lastSeq }) {
       try {
         await settleLeftovers(matchId);
