@@ -77,6 +77,28 @@ describe('a hand-scored match', () => {
     expect((await api.get('/api/matches')).body.matches.find((m) => m.id === id).score.runs).toBe(4);
   });
 
+  it('lets the lineups of an upcoming match follow later, even after the toss', async () => {
+    const bare = { ...details, teams: details.teams.map((t) => ({ ...t, players: [] })) };
+    expect((await api.post('/api/matches', bare, admin)).status).toBe(400); // only when upcoming
+    const { id, teams } = (await api.post('/api/matches', { ...bare, upcoming: true }, admin)).body.match;
+    expect(teams.map((t) => t.players)).toEqual([[], []]);
+    expect((await start(id)).body.match.status).toBe('live');
+    expect((await score(id, { runs: 1 })).status).toBe(400); // nobody to face it
+
+    const put = (players, token = admin) => fetchPut(`${id}/players`, { players }, token);
+    const names = details.teams.map((t) => t.players);
+    const fan = await api.fan();
+    expect((await put(names, null)).status).toBe(401);
+    expect((await put(names, fan.token)).status).toBe(403);
+    for (const wrong of [undefined, [names[0]], [names[0], ['Solo One']], [names[0], ['Ram', 'ram']]]) expect((await put(wrong)).status).toBe(400);
+    const saved = (await put(names)).body.match;
+    expect(saved.teams[1].players.map((p) => p.name)).toEqual(names[1]);
+    expect((await get(id)).teams[0].players).toHaveLength(4); // what a fan is served
+    expect((await put(names)).status).toBe(200); // still open for corrections
+    expect((await score(id, { runs: 1 })).status).toBe(201);
+    expect((await put(names)).status).toBe(409);
+  });
+
   it('announces upcoming matches, soonest first, and lets the time move until the toss', async () => {
     const inHours = (h) => new Date(Date.now() + h * 3600_000).toISOString();
     const post = (startsAt) => api.post('/api/matches', { ...details, startsAt }, admin);
@@ -229,13 +251,13 @@ describe('a hand-scored match', () => {
   });
 });
 
-const call = async (method, id, body) => {
+const call = async (method, id, body, token = admin) => {
   const res = await fetch(`${api.base}/api/matches/${id}`, {
-    method, headers: { 'content-type': 'application/json', authorization: `Bearer ${admin}` }, body: body && JSON.stringify(body),
+    method, headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) }, body: body && JSON.stringify(body),
   });
   return { status: res.status, body: await res.json() };
 };
-const fetchPut = (id, body) => call('PUT', id, body);
+const fetchPut = (id, body, token) => call('PUT', id, body, token);
 
 describe('predictions the operator adds', () => {
   const ask = (id, body, token = admin) => api.post(`/api/matches/${id}/questions`, { points: 10, ...body }, token);

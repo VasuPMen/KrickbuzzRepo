@@ -69,6 +69,7 @@ const ballSchema = new Schema({
   inningsComplete: Boolean,
   matchComplete: Boolean,
   result: String,
+  moments: { type: Mixed, default: undefined }, // milestones and the like, for the commentary
   ts: String,
   commentary: { type: Mixed, default: null },
 }, { versionKey: false });

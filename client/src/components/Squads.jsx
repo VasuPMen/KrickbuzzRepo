@@ -4,7 +4,7 @@ export function Squads({ teams }) {
       {teams.map((t) => (
         <div key={t.id}>
           <h2>{t.name}</h2>
-          <ul>{t.players.map((p) => <li key={p.id}>{p.name}</li>)}</ul>
+          {t.players.length ? <ul>{t.players.map((p) => <li key={p.id}>{p.name}</li>)}</ul> : <p>Lineup not announced yet.</p>}
         </div>
       ))}
     </section>

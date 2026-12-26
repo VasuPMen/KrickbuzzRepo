@@ -9,13 +9,15 @@ const WORDS = {
   eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70,
   eighty: 80, ninety: 90, hundred: 100, twice: 2, thrice: 3, double: 2, triple: 3,
   second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10,
-  century: 100, centuries: 100, fifties: 50, 'half-century': 50, 'hat-trick': 3, dozen: 12,
+  century: 100, centuries: 100, fifties: 50, 'half-century': 50, 'half century': 50,
+  'double century': 200, 'double hundred': 200, 'triple century': 300, 'triple hundred': 300, 'hat-trick': 3, dozen: 12,
 };
 const WORD_PATTERN = new RegExp(`\\b(${Object.keys(WORDS).sort((a, b) => b.length - a.length).join('|')})\\b`, 'gi');
 
 export function numbersIn(text) {
   const digits = (text.match(/\d+(?:\.\d+)?/g) || []).map(Number);
-  const words = (text.match(WORD_PATTERN) || []).map((w) => WORDS[w.toLowerCase()]);
+  // In "1 six" the word is what was counted, not another number.
+  const words = (text.replace(/(\d) (four|six)\b/gi, '$1').match(WORD_PATTERN) || []).map((w) => WORDS[w.toLowerCase()]);
   return [...digits, ...words];
 }
 
@@ -43,6 +45,9 @@ export function findUngrounded(text, facts, names = []) {
   }
   return null;
 }
+
+/** The scorecard does not say whether a player is a he or a she, so a text must not either. */
+export const guessesGender = (text) => /\b(he|she|his|her|hers|him|himself|herself)\b/i.test(text);
 
 export function cleanLine(text, max) {
   if (typeof text !== 'string') return null;

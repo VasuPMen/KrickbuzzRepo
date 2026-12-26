@@ -1,8 +1,10 @@
-import { cleanLine, findUngrounded } from './guard.js';
+import { cleanLine, findUngrounded, guessesGender, numbersIn } from './guard.js';
 
 const EXTRA_NAMES = { wide: 'wide', noball: 'no-ball', bye: 'bye', legbye: 'leg-bye' };
 
-/** What the model is told about a ball. Nothing outside the ball itself. */
+const bigMoments = (ball) => (ball.moments || []).filter((m) => m.big).slice(0, 2);
+
+/** What the model is told about a ball: what happened, and what it meant, as worked out by code. */
 export function ballFacts(ball) {
   const outcome = ball.wicket
     ? `WICKET: ${ball.wicket.playerOut.name} out ${ball.wicket.kind}${ball.wicket.fielder ? `, fielder ${ball.wicket.fielder}` : ''}`
@@ -18,15 +20,18 @@ export function ballFacts(ball) {
     outcome,
     ball.freeHit && 'free hit',
     `score now ${ball.score.runs}/${ball.score.wickets}`,
+    ...bigMoments(ball).map((m) => `KEY MOMENT: ${m.text}`),
+    ...(ball.moments || []).filter((m) => !bigMoments(ball).includes(m)).map((m) => `background: ${m.text}`),
+    (ball.moments || []).some((m) => m.kind === 'onhat' || m.kind === 'hat') && 'a hat-trick is 3 in 3',
   ].filter(Boolean).join('; ');
 }
 
 const LINES = {
-  dot: ['{bowler} keeps it tight, no run for {striker}.', 'Dot ball. {striker} finds the fielder.', 'Nothing doing there, {striker} defends against {bowler}.', 'Good delivery from {bowler}, {striker} cannot get it away.'],
-  one: ['{striker} works {bowler} away for a single.', 'Just a single as {striker} rotates the strike.', 'Pushed into the gap by {striker} and they take a single.'],
-  many: ['{striker} finds the gap off {bowler} and they run {runs}.', 'Good running! {runs} more for {striker}.'],
-  four: ['FOUR! {striker} beats the field off {bowler}.', 'FOUR! {striker} finds the rope, {bowler} can only watch.', 'Cracked away by {striker}, that races off for FOUR!'],
-  six: ['SIX! {striker} launches {bowler} into the crowd!', 'SIX! {striker} has got hold of that one!', 'Up, up and away! {striker} goes big off {bowler} for SIX!'],
+  dot: ['{bowler} keeps it tight, no run for {striker}.', 'Dot ball. {striker} finds the fielder.', 'Nothing doing there, {striker} defends against {bowler}.', 'Good delivery from {bowler}, {striker} cannot get it away.', 'Solid from {striker}. {bowler} wins that little battle.', '{bowler} asks the question, {striker} is happy to leave it there.'],
+  one: ['{striker} works {bowler} away for a single.', 'Just a single as {striker} rotates the strike.', 'Pushed into the gap by {striker} and they take a single.', 'Easy single for {striker}.', '{striker} drops it softly and calls for a quick one.'],
+  many: ['{striker} finds the gap off {bowler} and they run {runs}.', 'Good running! {runs} more for {striker}.', 'Well placed by {striker}, and they come back for {runs}.', '{striker} pushes hard between the wickets and gets {runs}.'],
+  four: ['FOUR! {striker} beats the field off {bowler}.', 'FOUR! {striker} finds the rope, {bowler} can only watch.', 'Cracked away by {striker}, that races off for FOUR!', 'Glorious from {striker}! FOUR more.', 'FOUR! Too full from {bowler}, and {striker} puts it away.'],
+  six: ['SIX! {striker} launches {bowler} into the crowd!', 'SIX! {striker} has got hold of that one!', 'Up, up and away! {striker} goes big off {bowler} for SIX!', 'That is enormous from {striker}! SIX!', 'SIX! {bowler} misses the mark and {striker} makes it count.'],
   wide: ['Wide from {bowler}, the total moves to {total}.', '{bowler} strays and the umpire signals wide.'],
   noball: ['No-ball from {bowler}! A free hit is coming up.', '{bowler} oversteps. No-ball, and a free hit to follow.'],
   bye: ['Past everyone, and they sneak a bye.', 'Byes signalled, nothing off the bat of {striker}.'],
@@ -38,6 +43,39 @@ const LINES = {
   'run out': ['RUN OUT! {fielder} catches {out} short of the crease.', 'A mix-up, and {out} is run out by {fielder}.'],
   stumped: ['STUMPED! {out} is out of the crease and {fielder} is quick.', '{out} is beaten by {bowler}, and {fielder} whips off the bails.'],
 };
+
+// Words that claim something happened, and the moments that make the claim true.
+const CLAIMS = [
+  [/\bhat[- ]?trick/i, ['hat', 'onhat']],
+  [/\b(fifty|half[- ]century|century|hundred|ton)\b/i, ['bat', 'near', 'team', 'stand']],
+  [/\b(fifer|five[- ]?for|haul)\b/i, ['haul']],
+  [/\bmaiden\b/i, ['maiden']],
+  [/\bduck\b/i, ['duck']],
+  [/\bpartnership\b/i, ['stand']],
+  [/\b(won|victory)\b/i, ['result']],
+];
+function claimsTooMuch(text, moments = []) {
+  // Two in two is only the chance of a hat-trick.
+  if (moments.some((m) => m.kind === 'onhat') && /hat[- ]?trick/i.test(text) && !ON_HAT_TRICK.test(text)) return true;
+  return CLAIMS.some(([words, kinds]) => words.test(text) && !moments.some((m) => kinds.includes(m.kind)));
+}
+
+const ON_HAT_TRICK = /\bon a hat[- ]?trick|\bhat[- ]?trick (ball|chance)/i;
+const SAID = { onhat: new RegExp(`${ON_HAT_TRICK.source}|\\b2 wickets in 2 balls`, 'i'), result: /\b(won|wins?|victory|tied?)\b/i, hat: /\bhat[- ]?trick/i, maiden: /\bmaiden\b/i, duck: /\bduck\b/i };
+
+/** Whether a line tells fans about this moment. The team score does not count as a player's number. */
+function says(text, moment) {
+  if (SAID[moment.kind] && !SAID[moment.kind].test(text)) return false;
+  const plain = moment.who ? text.replace(/\d+\/\d+/g, ' ') : text;
+  if (moment.nums.length && !numbersIn(plain).some((n) => moment.nums.includes(n))) return false;
+  const parts = (moment.who || '').toLowerCase().match(/[\p{L}\p{M}]{3,}/gu) || [];
+  return !parts.length || parts.some((p) => text.toLowerCase().includes(p));
+}
+
+/** A milestone must never go unmentioned, so whatever the line leaves out is added to it. */
+export function withMoments(text, ball) {
+  return [text, ...bigMoments(ball).filter((m) => !says(text, m)).map((m) => m.text)].join(' ');
+}
 
 /** A line written by code, for when no LLM is available or its line failed the guard. */
 export function builtInLine(ball) {
@@ -56,15 +94,18 @@ export function builtInLine(ball) {
     runs: ball.runs,
     total: `${ball.score.runs}/${ball.score.wickets}`,
   };
-  return options[ball.seq % options.length].replace(/\{(\w+)\}/g, (_, k) => values[k]);
+  return withMoments(options[ball.seq % options.length].replace(/\{(\w+)\}/g, (_, k) => values[k]), ball);
 }
 
-const SYSTEM = `You are a lively cricket commentator. For each ball below, write exactly one line of commentary, at most 22 words.
+const SYSTEM = `You are a lively cricket commentator. For each ball below, write exactly one line of commentary: at most 22 words, or at most 40 if the ball has a KEY MOMENT.
 Rules:
 - Sound like live television: react to what happened, with energy for boundaries and wickets. Do not just read the data back, and give the score only when a wicket falls.
+- A KEY MOMENT is the story of the ball. Always say it, with its number and the player or team it belongs to, and celebrate it: a 50 or 100, a wicket haul, a hat-trick, a big partnership, a win.
+- "background" is there to add colour. Use it only when it makes the line better, and not on every ball.
 - The batter hits the ball and scores the runs. The bowler only bowls it, and takes the wicket unless it is a run out. Never say the bowler hit a FOUR or SIX.
+- A FOUR runs away to the rope along the ground; only a SIX goes over it. Do not say who is on strike next.
 - Never use he, she, his or her for a player: use the name.
-- Use only what the ball data says. Do not mention any other number, player, fielding position, part of the ground, record, milestone, crowd size, speed or shot distance.
+- Use only what the ball data says. Do not mention any other number, player, fielding position, part of the ground, record, crowd size, speed or shot distance.
 - Write numbers exactly as given, as digits.
 - Do not repeat the ball number or "seq".
 - Vary the wording between balls.
@@ -136,13 +177,15 @@ export class CommentaryQueue {
     const reply = await this.llm.json({
       system: SYSTEM,
       user: balls.map(ballFacts).join('\n'),
-      maxTokens: 300 + balls.length * 90,
+      maxTokens: 60 + balls.length * 90,
+      thinkTokens: 240,
       ...(this.live ? { live: true, timeoutMs: 5000, attemptMs: 2500 } : { background: true, timeoutMs: 8000 }),
     });
     for (const line of Array.isArray(reply?.lines) ? reply.lines : []) {
       const ball = balls.find((b) => b.seq === Number(line?.seq));
-      const text = cleanLine(line?.text, 220);
-      if (ball && text && !findUngrounded(text, ballFacts(ball), names)) good.set(ball.seq, text);
+      const text = cleanLine(line?.text, 300);
+      if (!ball || !text || guessesGender(text) || claimsTooMuch(text, ball.moments)) continue;
+      if (!findUngrounded(text, ballFacts(ball), names)) good.set(ball.seq, withMoments(text, ball));
     }
     return good;
   }

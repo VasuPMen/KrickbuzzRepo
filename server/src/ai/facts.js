@@ -49,6 +49,33 @@ export const describe = {
   },
 };
 
+/** The partnerships of an innings, biggest first. */
+export function standsOf(inn) {
+  const now = { ...inn.partnership, pair: inn.batting.filter((b) => b.status === 'batting').map((b) => b.name), unbroken: true };
+  return [...inn.stands, ...(now.pair.length === 2 ? [now] : [])].sort((a, b) => b.runs - a.runs);
+}
+
+/** The milestones of one innings, as sentences. */
+export function milestones(state, inn) {
+  const said = [];
+  for (const b of inn.batting) {
+    if (b.runs >= 50) said.push(`${b.name} went past ${Math.floor(b.runs / 50) * 50}, making ${b.runs} off ${plural(b.balls, 'ball')}.`);
+  }
+  for (const b of inn.bowling) {
+    if (b.wickets >= 3) said.push(`${b.name} took ${b.wickets} wickets for ${plural(b.runs, 'run')}${b.wickets >= 5 ? ', a haul of 5 or more' : ''}.`);
+    if (b.hatTricks) said.push(`${b.name} took a hat-trick: 3 wickets in 3 balls.`);
+  }
+  const [best] = standsOf(inn);
+  if (best?.runs) said.push(`The biggest partnership for ${teamName(state, inn.battingTeam)} was ${plural(best.runs, 'run')} off ${plural(best.balls, 'ball')} between ${best.pair.join(' and ')}${best.unbroken ? ', unbroken' : ''}.`);
+  const ducks = inn.batting.filter((b) => b.status === 'out' && b.runs === 0).map((b) => b.name);
+  if (ducks.length) said.push(`Out for 0 (a duck) for ${teamName(state, inn.battingTeam)}: ${ducks.join(', ')}.`);
+  const closing = inn.overs.slice(-5);
+  if (inn.complete && inn.overs.length >= 10) {
+    said.push(`The last 5 overs of the ${teamName(state, inn.battingTeam)} innings brought ${plural(closing.reduce((t, o) => t + o.runs, 0), 'run')} and ${plural(closing.reduce((t, o) => t + o.wickets, 0), 'wicket')}.`);
+  }
+  return said;
+}
+
 export function boundaryCounts(state) {
   const batters = battersOf(state);
   return {
@@ -123,6 +150,7 @@ export function buildFacts(state, { overs = true } = {}) {
     const yet = i.batting.filter((b) => b.status === 'yet').map((b) => b.name);
     if (yet.length) add(`${i.complete ? 'Did not bat' : 'Yet to bat'} for ${batTeam}: ${yet.join(', ')}.`);
   }
+  for (const i of state.innings) for (const text of milestones(state, i)) add(text);
   for (const b of batters) add(describe.batter(b));
   for (const b of bowlers) add(describe.bowler(b));
   if (overs) for (const i of state.innings) for (const o of i.overs) add(describe.over(state, i, o));

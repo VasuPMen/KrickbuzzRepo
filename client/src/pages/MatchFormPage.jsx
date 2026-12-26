@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AdminOnly } from '../components/AdminOnly.jsx';
+import { namesIn } from '../components/Lineups.jsx';
 import { api } from '../lib/api.js';
 import { useTitle } from '../lib/hooks.js';
 import { fromInput, toInput } from '../lib/when.js';
 
-const EMPTY = { venue: '', overs: '20', starts: '', teams: [{ name: '', short: '', players: '' }, { name: '', short: '', players: '' }] };
-const namesIn = (text) => text.split(/[\n,]/).map((n) => n.trim()).filter(Boolean);
+const EMPTY = { venue: '', overs: '20', starts: '', upcoming: false, teams: [{ name: '', short: '', players: '' }, { name: '', short: '', players: '' }] };
 
 /** Create a match, or correct its details before it starts. */
 export function MatchFormPage() {
@@ -27,6 +27,7 @@ function MatchForm() {
       venue: match.venue,
       overs: String(match.oversPerInnings),
       starts: toInput(match.startsAt),
+      upcoming: Boolean(match.startsAt) || match.teams.some((t) => t.players.length < 2),
       teams: match.teams.map((t) => ({ name: t.name, short: t.short, players: t.players.map((p) => p.name).join('\n') })),
     })).catch((err) => setError(err.message));
   }, [id]);
@@ -42,7 +43,8 @@ function MatchForm() {
         body: {
           venue: form.venue,
           oversPerInnings: Number(form.overs),
-          startsAt: fromInput(form.starts),
+          upcoming: form.upcoming,
+          startsAt: form.upcoming ? fromInput(form.starts) : null,
           teams: form.teams.map((t) => ({ name: t.name, short: t.short, players: namesIn(t.players) })),
         },
       });
@@ -59,6 +61,10 @@ function MatchForm() {
       {!form && !error && <div className="skeleton lines" role="status" aria-label="Loading match" />}
       {form && (
         <form className="match-form" onSubmit={submit}>
+          <label className="check">
+            <input type="checkbox" checked={form.upcoming} onChange={(e) => setForm({ ...form, upcoming: e.target.checked })} />
+            <span>Upcoming match<small>You can add the lineups later, even after the match starts.</small></span>
+          </label>
           <div className="pair">
             {form.teams.map((team, side) => (
               <fieldset key={side}>
@@ -73,9 +79,9 @@ function MatchForm() {
                     <input id={`short-${side}`} value={team.short} maxLength={5} autoComplete="off" placeholder="Auto" onChange={(e) => setTeam(side, { short: e.target.value.toUpperCase() })} />
                   </div>
                 </div>
-                <label htmlFor={`players-${side}`}>Players, one on each line</label>
-                <textarea id={`players-${side}`} value={team.players} required rows={11} aria-describedby={`count-${side}`} onChange={(e) => setTeam(side, { players: e.target.value })} />
-                <small id={`count-${side}`}>{namesIn(team.players).length} of 11 players added. At least 2 are needed.</small>
+                <label htmlFor={`players-${side}`}>Players, one on each line{form.upcoming ? ' (optional)' : ''}</label>
+                <textarea id={`players-${side}`} value={team.players} required={!form.upcoming} rows={form.upcoming ? 4 : 11} aria-describedby={`count-${side}`} onChange={(e) => setTeam(side, { players: e.target.value })} />
+                <small id={`count-${side}`}>{namesIn(team.players).length} of 11 players added. {form.upcoming ? 'You can add them later.' : 'At least 2 are needed.'}</small>
               </fieldset>
             ))}
           </div>
@@ -88,11 +94,11 @@ function MatchForm() {
               <label htmlFor="overs">Overs for each team</label>
               <input id="overs" type="number" inputMode="numeric" min={1} max={50} required value={form.overs} onChange={(e) => setForm({ ...form, overs: e.target.value })} />
             </div>
-            <div>
+            {form.upcoming && <div>
               <label htmlFor="starts">Start date and time</label>
               <input id="starts" type="datetime-local" value={form.starts} min={id ? undefined : toInput(new Date())} aria-describedby="starts-help" onChange={(e) => setForm({ ...form, starts: e.target.value })} />
-              <small id="starts-help">For an upcoming match. Leave it empty if it is starting now or not decided.</small>
-            </div>
+              <small id="starts-help">Leave it empty if it is not decided yet.</small>
+            </div>}
           </div>
           {error && <p className="error" role="alert">{error}</p>}
           <div className="actions">

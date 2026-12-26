@@ -46,8 +46,16 @@ function assertAhead(startsAt, before = null) {
   if (startsAt && startsAt.getTime() < Date.now() - 60_000 && startsAt.getTime() !== before?.getTime()) bad('BAD_START', 'That start time has already passed.');
 }
 
-/** Check what the operator typed and turn it into what a match stores. */
-export function readDetails({ teams, venue, oversPerInnings, startsAt }) {
+function readPlayers(players, side, team, least = 2) {
+  if (!Array.isArray(players)) bad('BAD_PLAYERS', `Add the players for ${team}.`);
+  const names = players.map((p) => readName(p, `a player name for ${team}`));
+  if (names.length < least || names.length > 11) bad('BAD_PLAYERS', `${team} needs ${least || 'up'} to 11 players.`);
+  if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) bad('BAD_PLAYERS', `${team} has the same player twice.`);
+  return names.map((n, i) => ({ id: `${side + 1}-${i + 1}`, name: n }));
+}
+
+/** `upcoming`: the lineups may follow later. Check what the operator typed and turn it into what a match stores. */
+export function readDetails({ teams, venue, oversPerInnings, startsAt, upcoming = false }) {
   if (!Array.isArray(teams) || teams.length !== 2) bad('BAD_TEAMS', 'A match needs two teams.');
   const overs = Number(oversPerInnings);
   if (!Number.isInteger(overs) || overs < 1 || overs > 50) bad('BAD_OVERS', 'Overs must be from 1 to 50.');
@@ -55,11 +63,7 @@ export function readDetails({ teams, venue, oversPerInnings, startsAt }) {
     const name = readName(team?.name, side ? 'the second team name' : 'the first team name');
     const short = String(team.short || shortName(name)).trim().toUpperCase();
     if (!/^[\p{L}\p{N}]{1,5}$/u.test(short)) bad('BAD_SHORT', `The short name for ${name} must be 1 to 5 letters.`);
-    if (!Array.isArray(team.players)) bad('BAD_PLAYERS', `Add the players for ${name}.`);
-    const names = team.players.map((p) => readName(p, `a player name for ${name}`));
-    if (names.length < 2 || names.length > 11) bad('BAD_PLAYERS', `${name} needs 2 to 11 players.`);
-    if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) bad('BAD_PLAYERS', `${name} has the same player twice.`);
-    return { id: short, name, short, players: names.map((n, i) => ({ id: `${side + 1}-${i + 1}`, name: n })) };
+    return { id: short, name, short, players: readPlayers(team.players, side, name, upcoming === true ? 0 : 2) };
   });
   const [a, b] = squads;
   if (a.name.toLowerCase() === b.name.toLowerCase()) bad('BAD_TEAMS', 'The two teams need different names.');
@@ -148,6 +152,19 @@ export class Operator {
       this.assertNotStarted(match);
       assertAhead(details.startsAt, match.startsAt);
       await Match.updateOne({ _id: matchId }, { $set: details });
+      this.changed(matchId);
+    });
+  }
+
+  /** Both lineups. They may come after the toss, but not once a ball has been bowled to them. */
+  setPlayers(matchId, { players }) {
+    return this.locked(matchId, async (match) => {
+      if (match.abandoned) conflict('ENDED', 'This match was ended, so it can no longer be changed.');
+      if (await Ball.exists({ matchId })) conflict('STARTED', 'A ball has been bowled, so the lineups are fixed.');
+      if (!Array.isArray(players) || players.length !== 2) bad('BAD_PLAYERS', 'Add the players for both teams.');
+      const squads = match.squads.map((team, side) => ({ ...team, players: readPlayers(players[side], side, team.name) }));
+      // The openers may have been chosen from the old lineup.
+      await Match.updateOne({ _id: matchId }, { $set: { squads, lineup: null } });
       this.changed(matchId);
     });
   }
@@ -248,13 +265,13 @@ export class Operator {
     const last = balls.pop();
     const before = balls.reduce(applyBall, createGame({ teams: teamsOf(match), oversPerInnings: match.oversPerInnings, manual: true }));
     const { ball, state } = completeBall(before, { ...last, closes }, () => new Date(last.ts));
-    const { overComplete, inningsComplete, matchComplete, result } = ball;
+    const { overComplete, inningsComplete, matchComplete, result, moments } = ball;
 
     // Lock predictions first, as for any ball.
     await Match.updateOne({ _id: matchId }, { $set: { open: nextOpenOver(state, { loop: false }), running: !state.complete }, $inc: { rev: 1 } });
     const stored = await Ball.findOneAndUpdate(
       { matchId, seq: last.seq },
-      { $set: { closes, overComplete, inningsComplete, matchComplete, result } },
+      { $set: { closes, overComplete, inningsComplete, matchComplete, result, moments } },
       { returnDocument: 'after', projection: { commentary: 1 } },
     ).lean();
     if (!closes) {

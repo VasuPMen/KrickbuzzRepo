@@ -92,6 +92,10 @@ export function matchRoutes({ hub, bus, limiter, llm, activity, operator }) {
     await operator.edit(req.params.id, req.body);
     await showMatch(res, req.params.id);
   });
+  router.put('/:id/players', ...admin, async (req, res) => {
+    await operator.setPlayers(req.params.id, req.body);
+    await showMatch(res, req.params.id);
+  });
   router.post('/:id/start', ...admin, async (req, res) => {
     await operator.start(req.params.id, req.body);
     await showMatch(res, req.params.id);

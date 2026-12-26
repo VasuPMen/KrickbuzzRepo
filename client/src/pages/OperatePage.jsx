@@ -5,6 +5,7 @@ import { AdminOnly } from '../components/AdminOnly.jsx';
 import { Scoreboard } from '../components/Scoreboard.jsx';
 import { QuestionDesk } from '../components/QuestionDesk.jsx';
 import { Leaderboard } from '../components/Predict.jsx';
+import { hasLineups, Lineups } from '../components/Lineups.jsx';
 import { ScoringPad, UndoLast } from '../components/ScoringPad.jsx';
 import { Panel, Tabs } from '../components/Tabs.jsx';
 import { api } from '../lib/api.js';
@@ -26,6 +27,7 @@ function Operate({ id }) {
   const section = SECTIONS.some((s) => s.id === params.get('section')) ? params.get('section') : 'live';
   const [toast, setToast] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [changing, setChanging] = useState(false); // correcting lineups before the first ball
   const [resync, setResync] = useState(0);
   const [board, setBoard] = useState(null);
   const asked = useQuestions(id, resync);
@@ -64,10 +66,10 @@ function Operate({ id }) {
 
   const online = connection === 'live';
   const view = previewLineUp(game, match.lineup);
-  const act = async (path, body) => {
+  const act = async (path, body, method = 'POST') => {
     setBusy(true);
     try {
-      await api(`/matches/${id}${path}`, { method: 'POST', body });
+      await api(`/matches/${id}${path}`, { method, body });
       return true;
     } catch (err) {
       notify(err.message, 'bad');
@@ -77,6 +79,17 @@ function Operate({ id }) {
     }
   };
 
+  const missing = !hasLineups(match.teams);
+  const early = !game.lastSeq && ['upcoming', 'live'].includes(match.status);
+  const lineups = early && (missing || changing) && (
+    <Lineups
+      teams={match.teams}
+      disabled={!online || busy}
+      onSave={(players) => act('/players', { players }, 'PUT')}
+      onCancel={missing ? undefined : () => setChanging(false)}
+    />
+  );
+
   return (
     <main id="main" className="page operate">
       <Tabs className="sections" label="Match sections" tabs={SECTIONS} active={section} onChange={(s) => { setParams({ section: s }, { replace: true }); window.scrollTo({ top: 0 }); }} />
@@ -84,13 +97,15 @@ function Operate({ id }) {
       <Panel id="live" active={section === 'live'}>
         <Scoreboard match={match} game={view} connection={connection} viewers={viewers} />
         {match.status === 'upcoming' && <Toss match={match} disabled={!online || busy} onStart={(body) => act('/start', body)} />}
-        {match.status === 'live' && <ScoringPad match={match} game={game} online={online} notify={notify} />}
+        {lineups}
+        {match.status === 'live' && !lineups && <ScoringPad match={match} game={game} online={online} notify={notify} />}
         {match.status === 'completed' && (
           <section className="pad">
             <h2>{match.abandoned ? 'Match abandoned, no result' : game.result?.text}</h2>
             {!match.abandoned && <UndoLast last={game.lastBall} disabled={!online || busy} onUndo={() => act('/undo', { seq: game.lastSeq })} />}
           </section>
         )}
+        {early && !lineups && match.status === 'live' && <div className="actions manage"><button type="button" className="button ghost" onClick={() => setChanging(true)}>Change lineups</button></div>}
         {match.status === 'upcoming' && <div className="actions manage"><Link className="button ghost" to={`/operate/${id}/edit`}>Edit teams and details</Link></div>}
         {match.status === 'live' && (
           <EndPlay

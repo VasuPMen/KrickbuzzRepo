@@ -201,6 +201,19 @@ describe('llm client', () => {
     expect(fetchImpl.mock.calls.filter(([u]) => u.startsWith('http://a'))).toHaveLength(1);
   });
 
+  it('leaves room for thinking only for models that think, and lets a summary use any model', async () => {
+    const sent = [];
+    const llm = new Llm({
+      providers: [provider('a'), { ...provider('a'), model: 'quiet', extra: { reasoning_effort: 'none' } }, provider('b')],
+      fetchImpl: async (url, { body }) => { sent.push(JSON.parse(body)); return ok('{"x":1}'); },
+    });
+    expect(llm.order({ background: true }).map((p) => p.name)).toEqual(['b']);
+    expect(llm.order({ background: true, anyModel: true }).map((p) => [p.name, p.model])).toEqual([['b', 'm'], ['a', 'quiet'], ['a', 'm']]);
+    await llm.call(llm.providers[0], { maxTokens: 100, thinkTokens: 50, timeoutMs: 1000 });
+    await llm.call(llm.providers[1], { maxTokens: 100, thinkTokens: 50, timeoutMs: 1000 });
+    expect(sent.map((b) => b.max_tokens)).toEqual([150, 100]);
+  });
+
   it('gives live commentary the fast models, but leaves the first one for fans', async () => {
     const asked = [];
     const llm = new Llm({

@@ -85,6 +85,8 @@ export function createInnings(number, battingTeam, bowlingTeam, target = null, m
     overs: [],
     fallOfWickets: [],
     partnership: { runs: 0, balls: 0 },
+    stands: [], // partnerships that have ended
+    boundaryRun: 0, // boundaries off consecutive deliveries
     complete: false,
   };
 }
@@ -167,6 +169,8 @@ export function applyBall(prev, ball) {
     inn.freeHit = true;
   }
 
+  inn.boundaryRun = ball.boundary ? inn.boundaryRun + 1 : 0;
+
   // --- strike rotation on runs actually run ---
   const penalty = ball.extraType === 'wide' || ball.extraType === 'noball' ? 1 : 0;
   const ran = ball.boundary ? 0 : ball.batRuns + (ball.extras - (ball.extraType ? penalty : 0));
@@ -176,7 +180,11 @@ export function applyBall(prev, ball) {
   if (ball.wicket) {
     inn.wickets += 1;
     over.wickets += 1;
-    if (ball.wicket.kind !== 'run out') bowler.wickets += 1;
+    if (ball.wicket.kind !== 'run out') {
+      bowler.wickets += 1;
+      bowler.streak += 1;
+      if (bowler.streak === 3) bowler.hatTricks += 1;
+    } else bowler.streak = 0;
     const out = inn.batting.find((b) => b.id === ball.wicket.playerOut.id);
     out.status = 'out';
     out.dismissal = describeDismissal(ball.wicket, ball.bowler.name);
@@ -186,6 +194,8 @@ export function applyBall(prev, ball) {
       overs: formatOvers(inn.legalBalls),
       player: out.name,
     });
+    const pair = inn.batting.filter((b) => b.id === inn.striker || b.id === inn.nonStriker).map((b) => b.name);
+    inn.stands.push({ ...inn.partnership, pair });
     inn.partnership = { runs: 0, balls: 0 };
     const incoming = state.manual ? null : inn.batting[inn.nextIn];
     if (incoming) {
@@ -195,7 +205,7 @@ export function applyBall(prev, ball) {
     const incomingId = incoming ? incoming.id : null;
     if (inn.striker === out.id) inn.striker = incomingId;
     else inn.nonStriker = incomingId;
-  }
+  } else bowler.streak = 0;
 
   over.balls.push(ballLabel(ball));
 
@@ -245,6 +255,7 @@ function cloneInnings(inn) {
     bowling: inn.bowling.map((b) => ({ ...b })),
     overs: inn.overs.map((o, i) => (i === inn.overs.length - 1 ? { ...o, balls: o.balls.slice() } : o)),
     fallOfWickets: inn.fallOfWickets.slice(),
+    stands: inn.stands.slice(),
     partnership: { ...inn.partnership },
   };
 }
@@ -294,7 +305,7 @@ export function previewLineUp(state, lineup) {
   return { ...state, innings };
 }
 
-const newBowler = ({ id, name }) => ({ id, name, balls: 0, runs: 0, wickets: 0, maidens: 0, dots: 0, wides: 0, noballs: 0 });
+const newBowler = ({ id, name }) => ({ id, name, balls: 0, runs: 0, wickets: 0, maidens: 0, dots: 0, wides: 0, noballs: 0, streak: 0, hatTricks: 0 });
 
 function swapStrike(inn) {
   [inn.striker, inn.nonStriker] = [inn.nonStriker, inn.striker];

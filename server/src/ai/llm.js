@@ -8,13 +8,17 @@
  * starts from the other end and leaves the fast one alone if there is any alternative.
  * Commentary on a match an operator is scoring sits between the two: fans are watching for it, so
  * it may use every fast model except the first, which stays free for fans' own requests.
+ * An innings summary is background work too, but there are only two in a match: it may use any model.
  */
 const env = process.env;
 
 function providersFromEnv() {
   // A *_MODEL setting may list several models, separated by commas: each has its own limits.
   const entries = (name, key, url, models, extra = {}) => (key
-    ? models.split(',').map((m) => m.trim()).filter(Boolean).map((model) => ({ name, url, key, model, extra }))
+    ? models.split(',').map((m) => m.trim()).filter(Boolean).map((model) => ({
+      // Qwen would spend its small allowance of output tokens on thinking, and it can be told not to.
+      name, url, key, model, extra: /qwen/.test(model) ? { ...extra, reasoning_effort: 'none' } : extra,
+    }))
     : []);
   return [
     ...entries('groq', env.GROQ_API_KEY, 'https://api.groq.com/openai/v1',
@@ -40,7 +44,7 @@ export class Llm {
   }
 
   /** The order to try models in: for a waiting fan, for live commentary, or for background work. */
-  order({ background = false, live = false } = {}) {
+  order({ background = false, live = false, anyModel = false } = {}) {
     const ready = (p) => p.coolUntil <= Date.now();
     if (live) return (this.providers.length > 1 ? this.providers.slice(1) : this.providers).filter(ready);
     if (!background) {
@@ -49,20 +53,22 @@ export class Llm {
     }
     const fastest = this.providers[0]?.name;
     const others = this.providers.filter((p) => p.name !== fastest);
+    if (anyModel) return [...others, ...this.providers.filter((p) => p.name === fastest).reverse()].filter(ready);
     return (others.length ? others : this.providers).filter(ready);
   }
 
   /**
    * Ask for a JSON object. Resolves to it, or to null if no model gave a usable one in time.
-   * `attemptMs` limits each model, so one that hangs leaves time for the next.
+   * `attemptMs` limits each model, so one that hangs leaves time for the next. `thinkTokens` is room
+   * on top of the answer for models that think first; asking for it counts against their limits.
    */
-  async json({ system, user, maxTokens = 800, timeoutMs = 6000, attemptMs = timeoutMs, background = false, live = false }) {
+  async json({ system, user, maxTokens = 800, timeoutMs = 6000, attemptMs = timeoutMs, thinkTokens = 0, background = false, live = false, anyModel = false }) {
     const deadline = Date.now() + timeoutMs;
-    for (const provider of this.order({ background, live })) {
+    for (const provider of this.order({ background, live, anyModel })) {
       const left = deadline - Date.now();
       if (left < 200) break;
       try {
-        return parseJson(await this.call(provider, { system, user, maxTokens, timeoutMs: Math.min(left, attemptMs) }));
+        return parseJson(await this.call(provider, { system, user, maxTokens, thinkTokens, timeoutMs: Math.min(left, attemptMs) }));
       } catch (err) {
         this.warn(provider, err);
       }
@@ -70,7 +76,7 @@ export class Llm {
     return null;
   }
 
-  async call(provider, { system, user, maxTokens, timeoutMs }) {
+  async call(provider, { system, user, maxTokens, thinkTokens = 0, timeoutMs }) {
     const deadline = Date.now() + timeoutMs;
     const send = () => this.fetch(`${provider.url}/chat/completions`, {
       method: 'POST',
@@ -78,7 +84,7 @@ export class Llm {
       body: JSON.stringify({
         model: provider.model,
         temperature: 0.4,
-        max_tokens: maxTokens,
+        max_tokens: maxTokens + (provider.extra?.reasoning_effort === 'none' && !provider.plain ? 0 : thinkTokens),
         messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
         ...(provider.plain ? {} : { response_format: { type: 'json_object' }, ...provider.extra }),
       }),
@@ -86,6 +92,8 @@ export class Llm {
     });
     let res = await send();
     if (res.status === 400 && !provider.plain) {
+      const why = await res.text();
+      if (why.includes('json_validate_failed')) throw new Error(`HTTP 400: ${why.slice(0, 200)}`); // one bad answer, not a missing feature
       // This model may not support JSON mode or reasoning_effort: retry without them.
       provider.plain = true;
       res = await send();
