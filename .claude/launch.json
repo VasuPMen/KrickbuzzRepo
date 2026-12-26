@@ -1,0 +1,13 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "krikbuzz",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "server/src/index.js"
+      ],
+      "port": 4000
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+import { Link, Route, Routes, useLocation } from 'react-router-dom';
+import { useAuth } from './lib/auth.jsx';
+import { AuthPage } from './pages/AuthPage.jsx';
+import { HomePage } from './pages/HomePage.jsx';
+import { MatchPage } from './pages/MatchPage.jsx';
+import { NotFoundPage } from './pages/NotFoundPage.jsx';
+
+export function App() {
+  return (
+    <>
+      <a className="skip-link" href="#main">Skip to content</a>
+      <Header />
+      <Routes>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/match/:id" element={<MatchPage />} />
+        <Route path="/login" element={<AuthPage key="login" mode="login" />} />
+        <Route path="/signup" element={<AuthPage key="signup" mode="signup" />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
+    </>
+  );
+}
+
+function Header() {
+  const { user, logout } = useAuth();
+  const { pathname } = useLocation();
+  const from = pathname.startsWith('/match') ? pathname : '/';
+  return (
+    <header className="top">
+      <Link to="/" className="brand" aria-label="Krikbuzz Live, all matches">
+        <img src="/icon.svg" alt="" width="26" height="26" />
+        Krikbuzz <span>Live</span>
+      </Link>
+      <nav aria-label="Account">
+        {user ? (
+          <>
+            <span className="who">{user.name}{user.role === 'admin' && <b className="tag">admin</b>}</span>
+            <button type="button" className="link" onClick={logout}>Log out</button>
+          </>
+        ) : (
+          <Link to="/login" state={{ from }} className="button small">Log in</Link>
+        )}
+      </nav>
+    </header>
+  );
+}
