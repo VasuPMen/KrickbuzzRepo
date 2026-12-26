@@ -5,6 +5,8 @@ import { Ball, Match } from '../models.js';
 
 const sameOver = (a, b) => (!a && !b) || (a && b && a.game === b.game && a.innings === b.innings && a.over === b.over);
 const DUPLICATE_KEY = 11000;
+/** How often to look for a match nobody is bowling: part of the pause fans see when a server is replaced. */
+const SCAN_MS = 400;
 
 /**
  * Bowls every running match. Any instance may do it, but only the one holding the match's
@@ -24,7 +26,7 @@ export class Simulator {
 
   async start() {
     await this.scan();
-    this.scanner = setInterval(() => this.scan().catch((err) => console.error('[sim] scan', err.message)), 1500);
+    this.scanner = setInterval(() => this.scan().catch((err) => console.error('[sim] scan', err.message)), SCAN_MS);
   }
 
   /** Look for running matches nobody is bowling. */

@@ -95,7 +95,7 @@ Questions an operator adds follow the same rules. The database allows one answer
 
 ## More than one instance
 
-Every instance serves fans. For each match, one of them bowls: the one holding a lease in MongoDB, renewed while it is alive. If it dies, the lease runs out after 6 seconds, another instance rebuilds the match from its stored balls, finishes any unscored predictions and missing commentary, and carries on from the next `seq`. On a normal restart the lease is handed back at once.
+Every instance serves fans. For each match, one of them bowls: the one holding a lease in MongoDB, renewed while it is alive. If it dies, the lease runs out after 3 seconds, another instance rebuilds the match from its stored balls, finishes any unscored predictions and missing commentary, and carries on from the next `seq`. On a normal restart the lease is handed back at once.
 
 If Redis goes down, fans on the bowling instance notice nothing. Fans on the others get their balls from the database every few seconds until it returns.
 

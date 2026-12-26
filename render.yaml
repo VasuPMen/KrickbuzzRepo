@@ -9,7 +9,7 @@ services:
     plan: free
     region: singapore # the closest to a database in Mumbai; cannot be changed later
     buildCommand: npm ci --include=dev && npm run build
-    startCommand: npm start
+    startCommand: node server/src/index.js # not npm start: npm may not pass on the signal that hands the match over
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
