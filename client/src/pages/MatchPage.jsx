@@ -14,6 +14,7 @@ import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useMediaQuery, useTitle } from '../lib/hooks.js';
 import { useMatch } from '../lib/useMatch.js';
+import { useQuestions } from '../lib/useQuestions.js';
 
 const MAIN = [{ id: 'live', label: 'Live' }, { id: 'card', label: 'Scorecard' }];
 const SIDE = [{ id: 'predict', label: 'Predict' }, { id: 'chat', label: 'Chat' }, { id: 'ask', label: 'Ask' }];
@@ -45,6 +46,7 @@ function MatchCentre({ id }) {
     return () => clearTimeout(t);
   }, [toast]);
 
+  const asked = useQuestions(id, resync);
   const chatOpen = (wide ? side : tab) === 'chat';
   const live = useMatch(id, {
     chat: ({ message }) => {
@@ -55,6 +57,17 @@ function MatchCentre({ id }) {
       setSettled(event);
       if (event.leaderboard) setBoard(event.leaderboard);
     },
+    question: ({ question, leaderboard }) => {
+      const old = asked.questions?.find((q) => q.id === question.id);
+      if (!old && question.status === 'open') notify(`New prediction: ${question.text}`);
+      if (old?.mine && question.status === 'settled') {
+        const won = old.mine.option === question.answer;
+        notify(won ? `${question.text} You were right, ${question.points} points!` : `${question.text} The answer was ${question.options[question.answer]}.`, won ? 'good' : '');
+      }
+      asked.upsert(question);
+      if (leaderboard) setBoard(leaderboard);
+    },
+    question_removed: (event) => asked.remove(event.id),
     undo: () => {
       setSettled(null);
       setResync((n) => n + 1);
@@ -145,7 +158,7 @@ function MatchCentre({ id }) {
       <div className="col-side">
         {wide && <Tabs label="Take part" tabs={withBadge(SIDE)} active={side} onChange={setSide} />}
         <Panel id="predict" active={showing('predict')}>
-          <Predict matchId={id} match={match} game={game} settled={settled} resync={resync} notify={notify} online={online} />
+          <Predict matchId={id} match={match} game={game} settled={settled} resync={resync} notify={notify} online={online} questions={asked.questions} setMyAnswer={asked.setMine} />
           <Leaderboard matchId={id} live={board} resync={resync} game={game.game} loop={match.loop} />
         </Panel>
         <Panel id="chat" active={showing('chat')}>

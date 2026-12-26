@@ -3,6 +3,7 @@ import { summariseInnings } from './ai/summary.js';
 import { Ball, InningsSummary } from './models.js';
 import { ballStore } from './services/ballStore.js';
 import { leaderboard, settleOver, voidRemaining } from './services/predictions.js';
+import { publicQuestion, settleQuestions } from './services/questions.js';
 import { pushWicket } from './services/push.js';
 
 /**
@@ -26,12 +27,14 @@ export function createAfterBall({ bus, llm, commentary, historyBalls = 0 }) {
       const over = currentInnings(state).overs.at(-1);
       const key = { matchId, game: ball.game, innings: ball.innings };
       scored = job('predictions', async () => {
+        const questions = state.manual ? await settleQuestions(matchId) : [];
         const settled = await settleOver({ ...key, over: over.over, runs: over.runs });
         if (ball.inningsComplete) await voidRemaining(key);
         bus.publish({
           type: 'over_scored', ...key, over: over.over, runs: over.runs,
-          leaderboard: settled ? await leaderboard(matchId, { limit: 50 }) : null,
+          leaderboard: settled || questions.length ? await leaderboard(matchId, { limit: 50 }) : null,
         });
+        for (const q of questions) bus.publish({ type: 'question', matchId, question: publicQuestion(q) });
       });
     }
 

@@ -52,6 +52,7 @@ Fans see only matches an operator creates, and only what the operator enters. Lo
 2. **Toss**, then **Start match**.
 3. Choose the two batters and the bowler, and tap the runs for each ball. Wides, no-balls, byes, leg-byes and wickets have their own buttons. Totals, overs, rates and player figures are worked out from the balls.
 4. **Undo last ball** corrects a mistake on every fan's screen, and scores that over's predictions again.
+5. **Add prediction** asks fans a question. Runs, wickets, fours or sixes in a coming over lock when that over starts and are scored from the balls. Your own question stays open until you stop it, and you tap the right answer. A switch also asks for the runs in every over, as the demo match does.
 
 The brief also asks for a match with id `demo` that a simulator keeps live for the tests. It runs in the background at `/match/demo`, is labelled as simulated, and is not listed on the site. `GET /api/matches` returns it with `"manual": false`.
 
@@ -77,6 +78,12 @@ All bodies are JSON. Errors look like `{ "error": { "code": "OVER_LOCKED", "mess
 | `POST /api/matches/:id/score` | Admin. `{after, strikerId, nonStrikerId, bowlerId, runs, extra?, wicket?: {kind, playerOutId?, fielderId?}}`. `after` is the last seq seen, so a double tap scores once |
 | `POST /api/matches/:id/undo` | Admin. `{seq}` of the last ball. Fans get `{type: "undo", seq, rev}`, and the corrected ball reuses that seq |
 | `POST /api/matches/:id/end`, `DELETE /api/matches/:id` | Admin. Abandon without a result, or delete |
+| `GET /api/matches/:id/questions` | The operator's prediction questions, with your own answers when logged in |
+| `POST /api/matches/:id/questions/:question/answer` | Fan. `{option}`, the position of the answer, starting at 0. One per fan |
+| `POST /api/matches/:id/questions` | Admin. `{subject: "runs" \| "wickets" \| "fours" \| "sixes", innings, over, options: ["0", "1", "2+"], points?}` or `{subject: "custom", text, options, points?}` |
+| `POST /api/matches/:id/questions/:question/close`, `.../settle` | Admin. For custom questions: stop taking answers, or give the right one with `{option}` |
+| `DELETE /api/matches/:id/questions/:question` | Admin. Remove one that has not been scored |
+| `POST /api/matches/:id/ask-runs` | Admin. `{on}`: ask for the runs bucket before every over |
 | `WS /ws?matchId=<id>&since=<seq>` | Missed balls first, then live. Balls are `{"type":"ball","seq":...}` |
 
 `over` counts from 0 everywhere in the API, like the 12 in "12.3", and matches the `over` field on each ball. The interface shows it as "Over 13".

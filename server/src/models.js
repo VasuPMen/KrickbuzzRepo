@@ -29,6 +29,7 @@ export const Match = model('Match', new Schema({
   toss: { type: Mixed, default: null }, // { winner, decision }
   battingFirst: { type: String, default: null },
   lineup: { type: Mixed, default: null }, // who the operator has chosen for the ball after `after`
+  askRuns: { type: Boolean, default: false }, // ask "Runs in the over?" before every over
   abandoned: { type: Boolean, default: false },
   rev: { type: Number, default: 0 }, // goes up with every undo, so a fan who missed one can tell
   intervalMs: { type: Number, default: null },
@@ -90,6 +91,37 @@ predictionSchema.index({ matchId: 1, game: 1, innings: 1, over: 1, user: 1 }, { 
 predictionSchema.index({ matchId: 1, status: 1, game: 1 });
 predictionSchema.index({ user: 1, matchId: 1, createdAt: -1 });
 export const Prediction = model('Prediction', predictionSchema);
+
+// A prediction question an operator added.
+const questionSchema = new Schema({
+  matchId: { type: String, required: true },
+  subject: { type: String, enum: ['custom', 'runs', 'wickets', 'fours', 'sixes'], required: true },
+  text: { type: String, required: true },
+  innings: { type: Number, default: null },
+  over: { type: Number, default: null },
+  options: [String],
+  ranges: { type: Mixed, default: null }, // [{ min, max }] beside options, when scored from the balls
+  points: { type: Number, default: 10 },
+  status: { type: String, enum: ['open', 'settled', 'void'], default: 'open' },
+  closed: { type: Boolean, default: false },
+  answer: { type: Number, default: null },
+  result: { type: Number, default: null },
+}, { timestamps: true });
+questionSchema.index({ matchId: 1, status: 1 });
+export const Question = model('Question', questionSchema);
+
+const answerSchema = new Schema({
+  matchId: { type: String, required: true },
+  question: { type: ObjectId, ref: 'Question', required: true },
+  user: { type: ObjectId, ref: 'User', required: true },
+  name: String,
+  option: { type: Number, required: true },
+  status: { type: String, enum: ['pending', 'scored', 'void'], default: 'pending' },
+  points: { type: Number, default: 0 },
+}, { timestamps: true });
+answerSchema.index({ question: 1, user: 1 }, { unique: true });
+answerSchema.index({ matchId: 1, status: 1 });
+export const Answer = model('Answer', answerSchema);
 
 const chatSchema = new Schema({
   matchId: { type: String, required: true },

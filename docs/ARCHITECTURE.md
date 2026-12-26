@@ -79,6 +79,8 @@ Commentary runs in a queue beside the live feed, with one request about every 10
 - **Scoring** is three bulk updates per over, one per bucket, however many fans took part. They only touch pending predictions, so running them twice cannot award points twice.
 - An over that is never bowled (all out, target reached) is void.
 
+Questions an operator adds follow the same rules. The database allows one answer per fan, and an answer is checked again after it is saved, in case the question locked in between. Over questions are scored from the stored balls, never from anything typed. An undo puts them back to waiting.
+
 ## Security
 
 - Passwords are hashed with argon2id on a worker thread, one at a time, so a burst of logins does not stall the feed even on a small CPU. Older scrypt hashes still work and are replaced at the next login.

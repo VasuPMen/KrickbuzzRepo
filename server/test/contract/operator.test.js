@@ -117,6 +117,8 @@ describe('a hand-scored match', () => {
   it('undoes a ball everywhere, and scores its over and predictions again', async () => {
     const { id } = await create({ oversPerInnings: 2 });
     const fan = await api.fan('Predictor');
+    expect((await api.post(`/api/matches/${id}/predictions`, { innings: 1, over: 0, bucket: '0-5' }, fan.token)).status).toBe(409); // off until asked for
+    expect((await api.post(`/api/matches/${id}/ask-runs`, { on: true }, admin)).body.match.askRuns).toBe(true);
     expect((await api.post(`/api/matches/${id}/predictions`, { innings: 1, over: 0, bucket: '0-5' }, fan.token)).status).toBe(201);
     await start(id);
     const feed = api.feed(`matchId=${id}`);
@@ -173,3 +175,99 @@ const call = async (method, id, body) => {
   return { status: res.status, body: await res.json() };
 };
 const fetchPut = (id, body) => call('PUT', id, body);
+
+describe('predictions the operator adds', () => {
+  const ask = (id, body, token = admin) => api.post(`/api/matches/${id}/questions`, { points: 10, ...body }, token);
+  const wickets = { subject: 'wickets', innings: 1, over: 0, options: ['0', '1', '2+'] };
+  const answer = (id, q, option, token) => api.post(`/api/matches/${id}/questions/${q.id}/answer`, { option }, token);
+  const list = async (id, token) => (await api.get(`/api/matches/${id}/questions`, token)).body.questions;
+  const board = async (id) => (await api.get(`/api/matches/${id}/leaderboard`)).body.leaderboard;
+
+  it('lets only the operator add, close, answer and remove them', async () => {
+    const { id } = await create();
+    const fan = await api.fan();
+    const { question } = (await ask(id, wickets)).body;
+    expect((await ask(id, wickets, fan.token)).status).toBe(403);
+    for (const path of ['ask-runs', `questions/${question.id}/close`, `questions/${question.id}/settle`]) {
+      expect((await api.post(`/api/matches/${id}/${path}`, {}, fan.token)).status).toBe(403);
+    }
+    expect((await answer(id, question, 0)).status).toBe(401);
+    expect((await ask('demo', wickets)).status).toBe(409);
+  });
+
+  it('refuses answers that leave a result with no home', async () => {
+    const { id } = await create();
+    for (const options of [['0'], ['1', '2+'], ['0', '2+'], ['0-5', '5+'], ['0', '1'], ['0+', '1+'], ['0', 'lots'], ['0', '0'], ['0', '3-1', '4+']]) {
+      expect((await ask(id, { ...wickets, options })).status, options.join()).toBe(400);
+    }
+    expect((await ask(id, { ...wickets, over: 1 })).status).toBe(400); // a one-over match
+    expect((await ask(id, { subject: 'custom', text: ' ', options: ['Yes', 'No'] })).status).toBe(400);
+    expect((await ask(id, { ...wickets, points: 5000 })).status).toBe(400);
+  });
+
+  it('locks when the over starts, scores itself, and follows an undo', async () => {
+    const { id } = await create({ oversPerInnings: 2 });
+    const [a, b] = [await api.fan('Right'), await api.fan('Wrong')];
+    const { question } = (await ask(id, { ...wickets, points: 20 })).body;
+    const later = (await ask(id, { ...wickets, subject: 'sixes', over: 1 })).body.question;
+    expect((await answer(id, question, 1, a.token)).status).toBe(201);
+    expect((await answer(id, question, 0, a.token)).status).toBe(409); // one each
+    expect((await answer(id, question, 0, b.token)).status).toBe(201);
+    expect((await answer(id, question, 9, b.token)).status).toBe(400);
+    await start(id);
+    const feed = api.feed(`matchId=${id}`);
+    await feed.until((f) => f.messages.some((m) => m.type === 'ready'));
+    await score(id, { wicket: { kind: 'bowled' } });
+    const late = await api.fan('Late');
+    expect((await answer(id, question, 1, late.token)).status).toBe(409);
+    expect((await answer(id, later, 0, late.token)).status).toBe(201);
+    expect((await ask(id, wickets)).status).toBe(409);
+
+    const next = { strikerId: '1-3', nonStrikerId: '1-2' };
+    for (let i = 0; i < 5; i += 1) await score(id, next);
+    expect((await list(id, a.token)).find((q) => q.id === question.id)).toMatchObject({ status: 'settled', answer: 1, result: 1, mine: { option: 1, points: 20 } });
+    expect((await board(id)).map((r) => [r.name, r.points, r.correct])).toEqual([['Right', 20, 1], ['Wrong', 0, 0]]);
+    expect((await api.get(`/api/matches/${id}/predictions/me`, a.token)).body.points).toBe(20);
+    await feed.until((f) => f.messages.some((m) => m.type === 'question' && m.question.status === 'settled'));
+    feed.close();
+
+    await api.post(`/api/matches/${id}/undo`, { seq: 6 }, admin);
+    expect(await board(id)).toEqual([]);
+    await score(id, { ...next, wicket: { kind: 'bowled' } });
+    expect((await board(id)).map((r) => [r.name, r.points])).toEqual([['Right', 0], ['Wrong', 0]]); // now 2 wickets
+    // One more wicket ends the innings, so the sixes are counted for the over as far as it went.
+    await score(id, { strikerId: '1-2', nonStrikerId: '1-4', bowlerId: '2-2', wicket: { kind: 'bowled' } });
+    expect((await list(id, late.token)).find((q) => q.id === later.id)).toMatchObject({ status: 'settled', result: 0, mine: { points: 10 } });
+  });
+
+  it('cancels a question about an over that is never bowled', async () => {
+    const { id } = await create({ oversPerInnings: 3 });
+    const fan = await api.fan();
+    const { question } = (await ask(id, { ...wickets, over: 2 })).body;
+    await answer(id, question, 0, fan.token);
+    await start(id);
+    for (const strikerId of ['1-1', '1-3', '1-4']) await score(id, { strikerId, wicket: { kind: 'bowled' } });
+    expect((await list(id, fan.token))[0]).toMatchObject({ status: 'void', mine: { status: 'void', points: 0 } });
+    await api.post(`/api/matches/${id}/undo`, { seq: 3 }, admin);
+    expect((await list(id, fan.token))[0]).toMatchObject({ status: 'open', mine: { status: 'pending' } });
+  });
+
+  it('takes the operator\'s own question, and lets them correct the answer', async () => {
+    const { id } = await create();
+    const [a, b] = [await api.fan('Ann'), await api.fan('Bob')];
+    const { question } = (await ask(id, { subject: 'custom', text: 'Who will win?', options: ['North', 'South'] })).body;
+    await answer(id, question, 0, a.token);
+    expect((await api.post(`/api/matches/${id}/questions/${question.id}/close`, {}, admin)).body.question.closed).toBe(true);
+    expect((await answer(id, question, 1, b.token)).status).toBe(409);
+    const settle = (option) => api.post(`/api/matches/${id}/questions/${question.id}/settle`, { option }, admin);
+    expect((await settle(1)).status).toBe(200);
+    expect((await board(id))[0]).toMatchObject({ name: 'Ann', points: 0 });
+    await settle(0);
+    expect((await board(id))[0]).toMatchObject({ name: 'Ann', points: 10 });
+    const remove = (q) => fetch(`${api.base}/api/matches/${id}/questions/${q.id}`, { method: 'DELETE', headers: { authorization: `Bearer ${admin}` } });
+    expect((await remove(question)).status).toBe(409); // points are out
+    const spare = (await ask(id, wickets)).body.question;
+    expect((await remove(spare)).status).toBe(200);
+    expect((await list(id)).map((q) => q.id)).toEqual([question.id]);
+  });
+});

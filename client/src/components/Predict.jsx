@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom';
 import { BUCKETS, BALLS_PER_OVER, currentInnings, nextOpenOver } from '@krikbuzz/shared';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
+import { AnsweredQuestion, isTaking, Question } from './Questions.jsx';
 
 const sameOver = (a, b) => a.game === b.game && a.innings === b.innings && a.over === b.over;
 
-export function Predict({ matchId, match, game, settled, resync, notify, online }) {
+export function Predict({ matchId, match, game, settled, resync, notify, online, questions, setMyAnswer }) {
   const { user } = useAuth();
   const [mine, setMine] = useState(null);
   const [error, setError] = useState(null);
@@ -23,7 +24,10 @@ export function Predict({ matchId, match, game, settled, resync, notify, online 
     }
   }, [user, matchId]);
 
-  useEffect(() => { load(); }, [load, resync]);
+  // Points also change when one of this fan's answers is scored.
+  const answered = questions?.filter((q) => q.mine) || [];
+  const answerPoints = answered.map((q) => `${q.id}${q.mine.status}${q.mine.points}`).join();
+  useEffect(() => { load(); }, [load, resync, answerPoints]);
 
   // An over has just been scored: if this fan predicted it, tell them how they did.
   useEffect(() => {
@@ -41,7 +45,7 @@ export function Predict({ matchId, match, game, settled, resync, notify, online 
     // Runs once per scored over, with whatever predictions are held at that moment.
   }, [settled]);
 
-  const finished = match.status === 'completed';
+  const finished = match.status === 'completed' || !match.askRuns;
   const open = finished ? null : nextOpenOver(game, { loop: match.loop });
   const inn = currentInnings(game);
   const existing = open && mine?.predictions.find((p) => sameOver(p, open));
@@ -76,10 +80,22 @@ export function Predict({ matchId, match, game, settled, resync, notify, online 
   }
 
   const history = mine?.predictions.filter((p) => !open || !sameOver(p, open)) || [];
+  const taking = questions?.filter((q) => isTaking(q, match, game)) || [];
+  const past = answered.filter((q) => !taking.includes(q));
+  const nothing = match.manual && !open && !taking.length;
+  if (nothing && match.status !== 'completed') {
+    heading = 'No predictions right now';
+    lock = 'New ones appear here as the match goes on.';
+  }
   return (
     <div className="predict">
-      <h2>{heading}</h2>
-      <p className="muted">{lock}</p>
+      {taking.map((q) => <Question key={q.id} q={q} matchId={matchId} setMine={setMyAnswer} online={online} />)}
+      {(open || !taking.length) && (
+        <>
+          <h2>{heading}</h2>
+          <p className="muted">{lock}</p>
+        </>
+      )}
       {open && (
         <>
           <div className="buckets" role="group" aria-label={heading}>
@@ -101,10 +117,11 @@ export function Predict({ matchId, match, game, settled, resync, notify, online 
           {error && <p className="error" role="alert">{error}</p>}
         </>
       )}
-      {user && mine && (mine.settled > 0 || history.length > 0) && (
+      {user && mine && (mine.settled > 0 || history.length > 0 || past.length > 0) && (
         <section>
           <h3>Your predictions <span className="points">{mine.points} points</span></h3>
           <ul className="history">
+            {past.slice(0, 6).map((q) => <AnsweredQuestion key={q.id} q={q} />)}
             {history.slice(0, 6).map((p) => (
               <li key={p.id}>
                 <span>Over {p.over + 1}, {p.innings === 1 ? '1st' : '2nd'} innings</span>
@@ -151,7 +168,7 @@ export function Leaderboard({ matchId, live, resync, game, loop }) {
       </div>
       {!rows && !failed && <div className="skeleton lines" aria-label="Loading leaderboard" role="status" />}
       {failed && !rows && <p className="error">The leaderboard did not load. <button type="button" className="link" onClick={load}>Try again</button></p>}
-      {rows?.length === 0 && <p className="muted">Nobody has scored yet. Predict the next over to get on the board.</p>}
+      {rows?.length === 0 && <p className="muted">Nobody has scored yet. Get a prediction right to go on the board.</p>}
       {rows?.length > 0 && (
         <ol>
           {rows.map((r) => (

@@ -9,6 +9,7 @@ import { HttpError } from '../errors.js';
 import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js';
 import { Ball, ChatMessage, InningsSummary, Match } from '../models.js';
 import { leaderboard, myPredictions, placePrediction } from '../services/predictions.js';
+import { listQuestions, placeAnswer } from '../services/questions.js';
 import { currentLineUp } from '../services/operator.js';
 import { subscribe, unsubscribe } from '../services/push.js';
 import { MAX_INTERVAL_MS } from '../services/simulator.js';
@@ -45,6 +46,7 @@ export function matchRoutes({ hub, bus, limiter, llm, activity, operator }) {
       toss: match.toss ? `${teams.find((t) => t.id === match.toss.winner).name} won the toss and chose to ${match.toss.decision}` : null,
       battingFirst: match.battingFirst,
       abandoned: match.abandoned === true,
+      askRuns: !match.manual || match.askRuns === true,
       rev: room.rev,
       lineup: currentLineUp({ match, lastSeq: room.lastSeq, rev: room.rev }),
       result: match.abandoned ? 'Match abandoned, no result' : room.state.result?.text || null,
@@ -113,6 +115,24 @@ export function matchRoutes({ hub, bus, limiter, llm, activity, operator }) {
     res.json({ ok: true });
   });
 
+  router.post('/:id/ask-runs', ...admin, async (req, res) => {
+    await operator.askRuns(req.params.id, req.body.on);
+    await showMatch(res, req.params.id);
+  });
+  router.post('/:id/questions', ...admin, async (req, res) => {
+    res.status(201).json({ question: await operator.ask(req.params.id, req.body) });
+  });
+  router.post('/:id/questions/:question/close', ...admin, async (req, res) => {
+    res.json({ question: await operator.closeQuestion(req.params.id, req.params.question) });
+  });
+  router.post('/:id/questions/:question/settle', ...admin, async (req, res) => {
+    res.json({ question: await operator.answerQuestion(req.params.id, req.params.question, req.body.option) });
+  });
+  router.delete('/:id/questions/:question', ...admin, async (req, res) => {
+    await operator.removeQuestion(req.params.id, req.params.question);
+    res.json({ ok: true });
+  });
+
   // Streamed, because "every ball after seq" can be a very long answer for a match that never ends.
   router.get('/:id/balls', async (req, res) => {
     const since = req.query.since === undefined ? 0 : Number(req.query.since);
@@ -149,6 +169,14 @@ export function matchRoutes({ hub, bus, limiter, llm, activity, operator }) {
 
   router.get('/:id/predictions/me', requireAuth, async (req, res) => {
     res.json(await myPredictions(req.params.id, req.user._id));
+  });
+
+  router.get('/:id/questions', optionalAuth, async (req, res) => {
+    res.json({ questions: await listQuestions(req.params.id, req.user) });
+  });
+  router.post('/:id/questions/:question/answer', requireAuth, async (req, res) => {
+    const mine = await placeAnswer({ matchId: req.params.id, id: req.params.question, user: req.user, option: req.body.option });
+    res.status(201).json({ mine });
   });
 
   router.get('/:id/leaderboard', async (req, res) => {

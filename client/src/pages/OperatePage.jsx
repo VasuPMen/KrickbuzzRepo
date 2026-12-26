@@ -4,11 +4,13 @@ import { previewLineUp } from '@krikbuzz/shared';
 import { AdminOnly } from '../components/AdminOnly.jsx';
 import { Scoreboard } from '../components/Scoreboard.jsx';
 import { Scorecard } from '../components/Scorecard.jsx';
+import { QuestionDesk } from '../components/QuestionDesk.jsx';
 import { ScoringPad, UndoLast } from '../components/ScoringPad.jsx';
 import { Squads } from '../components/Squads.jsx';
 import { api } from '../lib/api.js';
 import { useTitle } from '../lib/hooks.js';
 import { useMatch } from '../lib/useMatch.js';
+import { useQuestions } from '../lib/useQuestions.js';
 
 export function OperatePage() {
   const { id } = useParams();
@@ -21,7 +23,15 @@ function Operate({ id }) {
   const [toast, setToast] = useState(null);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(null); // 'end' | 'delete'
-  const { phase, error, match, game, connection, viewers, retry } = useMatch(id, {});
+  const [resync, setResync] = useState(0);
+  const asked = useQuestions(id, resync);
+  const again = () => setResync((n) => n + 1);
+  const { phase, error, match, game, connection, viewers, retry } = useMatch(id, {
+    question: ({ question }) => asked.upsert(question),
+    question_removed: (event) => asked.remove(event.id),
+    undo: again,
+    resync: again,
+  });
   useTitle(`Scoring${match ? `: ${match.title}` : ''} | Krikbuzz Live`);
 
   const notify = useCallback((text, tone = '') => setToast({ text, tone, at: Date.now() }), []);
@@ -73,6 +83,7 @@ function Operate({ id }) {
           {!match.abandoned && <UndoLast last={game.lastBall} disabled={!online || busy} onUndo={() => act('/undo', { seq: game.lastSeq })} />}
         </section>
       )}
+      <QuestionDesk match={match} game={game} questions={asked.questions} online={online} notify={notify} />
       {view.innings.length ? <Scorecard game={view} /> : <Squads teams={match.teams} />}
       <div className="actions manage">
         {match.status === 'upcoming' && <Link className="button ghost" to={`/operate/${id}/edit`}>Edit teams and details</Link>}

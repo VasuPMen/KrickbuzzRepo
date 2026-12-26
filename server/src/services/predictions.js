@@ -1,7 +1,7 @@
 import { BUCKETS, bucketForRuns, pointsFor } from '@krikbuzz/shared';
 import mongoose from 'mongoose';
 import { HttpError } from '../errors.js';
-import { Ball, Match, Prediction } from '../models.js';
+import { Answer, Ball, Match, Prediction } from '../models.js';
 
 const DUPLICATE_KEY = 11000;
 
@@ -29,7 +29,8 @@ export async function placePrediction({ matchId, user, innings, over, bucket }) 
   if (!Number.isInteger(over) || over < 0) throw new HttpError(400, 'BAD_OVER', 'over must be a whole number, starting at 0.');
   if (!BUCKETS.includes(bucket)) throw new HttpError(400, 'BAD_BUCKET', `bucket must be one of ${BUCKETS.join(', ')}.`);
 
-  const match = await Match.findById(matchId, { open: 1 }).lean();
+  const match = await Match.findById(matchId, { open: 1, manual: 1, askRuns: 1 }).lean();
+  if (match.manual && !match.askRuns) throw new HttpError(409, 'PREDICTIONS_CLOSED', 'This match is not asking for the runs in each over.');
   assertOpen(match.open, { innings, over });
   const { game } = match.open;
 
@@ -106,6 +107,14 @@ export async function settleLeftovers(matchId) {
 export async function leaderboard(matchId, { game = null, limit = 50 } = {}) {
   const rows = await Prediction.aggregate([
     { $match: { matchId, status: 'scored', ...(game ? { game } : {}) } },
+    { $set: { right: { $eq: ['$points', 10] } } },
+    // Questions the operator added count on the same board.
+    {
+      $unionWith: {
+        coll: Answer.collection.name,
+        pipeline: [{ $match: { matchId, status: 'scored' } }, { $set: { right: { $gt: ['$points', 0] } } }],
+      },
+    },
     { $sort: { createdAt: 1 } },
     {
       $group: {
@@ -113,7 +122,7 @@ export async function leaderboard(matchId, { game = null, limit = 50 } = {}) {
         name: { $last: '$name' },
         points: { $sum: '$points' },
         predictions: { $sum: 1 },
-        correct: { $sum: { $cond: [{ $eq: ['$points', 10] }, 1, 0] } },
+        correct: { $sum: { $cond: ['$right', 1, 0] } },
       },
     },
     // Equal points: more exact calls first, then fewer attempts.
@@ -131,10 +140,12 @@ export async function leaderboard(matchId, { game = null, limit = 50 } = {}) {
 }
 
 export async function myPredictions(matchId, userId) {
+  const scored = { $match: { matchId, user: new mongoose.Types.ObjectId(String(userId)), status: 'scored' } };
   const [recent, [totals]] = await Promise.all([
     Prediction.find({ matchId, user: userId }).sort({ createdAt: -1 }).limit(20).lean(),
     Prediction.aggregate([
-      { $match: { matchId, user: new mongoose.Types.ObjectId(String(userId)), status: 'scored' } },
+      scored,
+      { $unionWith: { coll: Answer.collection.name, pipeline: [scored] } },
       { $group: { _id: null, points: { $sum: '$points' }, predictions: { $sum: 1 } } },
     ]),
   ]);

@@ -4,9 +4,12 @@ import { completeBall } from '../engine/completeBall.js';
 import { readLineUp, scoreBall } from '../engine/scoreBall.js';
 import { teamsOf } from '../engine/teams.js';
 import { HttpError } from '../errors.js';
-import { Ball, ChatMessage, InningsSummary, Match, Prediction, PushSubscription } from '../models.js';
+import { Answer, Ball, ChatMessage, InningsSummary, Match, Prediction, PushSubscription, Question } from '../models.js';
 import { ballStore } from './ballStore.js';
-import { reopenOver, voidAll } from './predictions.js';
+import { leaderboard, reopenOver, voidAll } from './predictions.js';
+import {
+  addQuestion, answerQuestion, closeQuestion, findQuestion, publicQuestion, removeQuestion, reopenQuestions, voidQuestions,
+} from './questions.js';
 
 const LOCK_MS = 15_000;
 const NAME = /^[\p{L}\p{M}\p{N} .,'’()&-]+$/u;
@@ -197,9 +200,48 @@ export class Operator {
       const state = balls.reduce(applyBall, createGame({ teams: teamsOf(match), oversPerInnings: match.oversPerInnings, manual: true }));
       await Match.updateOne({ _id: matchId }, { $set: { open: nextOpenOver(state, { loop: false }), running: true }, $inc: { rev: 1 } });
       await reopenOver(matchId, last);
+      await reopenQuestions(matchId, last);
       if (last.inningsComplete) await InningsSummary.deleteOne({ matchId, game: last.game, innings: last.innings });
       this.bus.publish({ type: 'undo', matchId, seq, rev: match.rev + 1 });
       if (last.matchComplete) this.changed(matchId);
+    });
+  }
+
+  // --- prediction questions ---
+  showQuestion(question, extra = {}) {
+    const shown = publicQuestion(question);
+    this.bus.publish({ type: 'question', matchId: question.matchId, question: shown, ...extra });
+    return shown;
+  }
+
+  ask(matchId, body) {
+    return this.locked(matchId, async (match) => this.showQuestion(await addQuestion(match, body)));
+  }
+
+  closeQuestion(matchId, id) {
+    return this.locked(matchId, async () => this.showQuestion(await closeQuestion(await findQuestion(matchId, id))));
+  }
+
+  answerQuestion(matchId, id, option) {
+    return this.locked(matchId, async () => {
+      const question = await answerQuestion(await findQuestion(matchId, id), option);
+      return this.showQuestion(question, { leaderboard: await leaderboard(matchId) });
+    });
+  }
+
+  removeQuestion(matchId, id) {
+    return this.locked(matchId, async () => {
+      await removeQuestion(await findQuestion(matchId, id));
+      this.bus.publish({ type: 'question_removed', matchId, id });
+    });
+  }
+
+  /** Ask fans for the runs in every over, without adding each question by hand. */
+  askRuns(matchId, on) {
+    if (typeof on !== 'boolean') bad('BAD_VALUE', 'on must be true or false.');
+    return this.locked(matchId, async () => {
+      await Match.updateOne({ _id: matchId }, { $set: { askRuns: on } });
+      this.changed(matchId);
     });
   }
 
@@ -209,6 +251,7 @@ export class Operator {
       if (!match.running) conflict('NOT_LIVE', 'Only a live match can be ended.');
       await Match.updateOne({ _id: matchId }, { $set: { running: false, abandoned: true, open: null } });
       await voidAll(matchId);
+      for (const q of await voidQuestions(matchId)) this.showQuestion(q);
       this.changed(matchId);
     });
   }
@@ -216,7 +259,7 @@ export class Operator {
   remove(matchId) {
     return this.locked(matchId, async () => {
       await Match.deleteOne({ _id: matchId });
-      await Promise.all([Ball, Prediction, ChatMessage, InningsSummary, PushSubscription].map((m) => m.deleteMany({ matchId })));
+      await Promise.all([Ball, Prediction, Question, Answer, ChatMessage, InningsSummary, PushSubscription].map((m) => m.deleteMany({ matchId })));
       this.bus.publish({ type: 'match_deleted', matchId });
     });
   }

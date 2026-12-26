@@ -337,6 +337,11 @@ export function nextOpenOver(state, { loop = true } = {}) {
   return inn.number === 1 ? { game: state.game, innings: 2, over: 0 } : nextGame;
 }
 
+/** Whether an over is no longer open, given the one that is. With none open, the match is over. */
+export function overStarted(open, { innings, over }) {
+  return !open || innings < open.innings || (innings === open.innings && over < open.over);
+}
+
 /** Compact scoreboard for match lists and ball payloads. */
 export function scoreOf(inn, oversPerInnings) {
   if (!inn) return null;

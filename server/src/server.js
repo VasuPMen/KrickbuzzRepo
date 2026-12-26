@@ -14,6 +14,7 @@ import { createWsTransport } from './realtime/wsServer.js';
 import { ballStore } from './services/ballStore.js';
 import { Operator } from './services/operator.js';
 import { settleLeftovers } from './services/predictions.js';
+import { settleQuestions } from './services/questions.js';
 import { initPush } from './services/push.js';
 import { RateLimiter } from './services/rateLimiter.js';
 import { Simulator } from './services/simulator.js';
@@ -82,6 +83,7 @@ export async function startServer({ port = config.port, llm = new Llm() } = {}) 
   async function onTakeOver({ matchId, lastSeq = Infinity }) {
     try {
       await settleLeftovers(matchId);
+      await settleQuestions(matchId);
       const silent = await Ball.find({ matchId, seq: { $lte: lastSeq }, commentary: null }).sort({ seq: -1 }).limit(100).lean();
       for (const ball of silent.reverse()) commentary.push(ball);
     } catch (err) {

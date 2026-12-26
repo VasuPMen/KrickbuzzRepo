@@ -112,7 +112,7 @@ export function useMatch(matchId, on) {
           .catch(() => {});
       });
       socket.on('match_deleted', () => setAttempt((n) => n + 1));
-      for (const event of ['chat', 'over_scored', 'summary']) {
+      for (const event of ['chat', 'over_scored', 'summary', 'question', 'question_removed']) {
         socket.on(event, (payload) => handlers.current[event]?.(payload));
       }
       socket.on('disconnect', (reason) => {
