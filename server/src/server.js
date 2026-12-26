@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { createAfterBall } from './afterBall.js';
 import { CommentaryQueue } from './ai/commentary.js';
+import { DEMO_MATCH } from './engine/teams.js';
 import { Llm } from './ai/llm.js';
 import { createApp } from './app.js';
 import { config } from './config.js';
@@ -36,9 +37,8 @@ export async function startServer({ port = config.port, llm = new Llm() } = {}) 
   const limiter = new RateLimiter({ redis: bus.pub });
   const activity = createActivity();
 
-  const commentary = new CommentaryQueue({
+  const commentaryOptions = {
     llm,
-    intervalMs: config.ai.commentaryIntervalMs,
     useLlm: (matchId) => !config.ai.saveQuotaWhenIdle || hub.viewers(matchId) > 0 || activity.recent(matchId),
     async save(ball, { text, source }) {
       // ts as well as seq: an operator may have replaced this ball in the meantime.
@@ -46,7 +46,17 @@ export async function startServer({ port = config.port, llm = new Llm() } = {}) 
       if (!matchedCount) return;
       bus.publish({ type: 'commentary', matchId: ball.matchId, seq: ball.seq, text, source });
     },
-  });
+  };
+  // The simulated demo never stops, so its requests are spaced out. A match scored by an operator
+  // has its own queue, with no spacing, and never waits behind the demo.
+  const demoLines = new CommentaryQueue({ ...commentaryOptions, intervalMs: config.ai.commentaryIntervalMs });
+  const liveLines = new CommentaryQueue({ ...commentaryOptions, intervalMs: 0, live: true });
+  const queueFor = (matchId) => (matchId === DEMO_MATCH._id ? demoLines : liveLines);
+  const commentary = {
+    push: (ball) => queueFor(ball.matchId).push(ball),
+    drop: (matchId, seq) => queueFor(matchId).drop(matchId, seq),
+    close: () => [demoLines, liveLines].forEach((q) => q.close()),
+  };
 
   const onBall = createAfterBall({ bus, llm, commentary, historyBalls: config.historyBalls });
   const operator = new Operator({ bus, hub, onBall, commentary });

@@ -14,7 +14,7 @@ export function ballFacts(ball) {
     ].filter(Boolean).join(', ');
   return [
     `seq ${ball.seq}: ball ${ball.label}`,
-    `${ball.bowler.name} to ${ball.striker.name}`,
+    `bowler ${ball.bowler.name}, batter ${ball.striker.name}`,
     outcome,
     ball.freeHit && 'free hit',
     `score now ${ball.score.runs}/${ball.score.wickets}`,
@@ -62,7 +62,9 @@ export function builtInLine(ball) {
 const SYSTEM = `You are a lively cricket commentator. For each ball below, write exactly one line of commentary, at most 22 words.
 Rules:
 - Sound like live television: react to what happened, with energy for boundaries and wickets. Do not just read the data back, and give the score only when a wicket falls.
-- Use only what the ball data says. Do not mention any other number, player, record, milestone, crowd size, speed or shot distance.
+- The batter hits the ball and scores the runs. The bowler only bowls it, and takes the wicket unless it is a run out. Never say the bowler hit a FOUR or SIX.
+- Never use he, she, his or her for a player: use the name.
+- Use only what the ball data says. Do not mention any other number, player, fielding position, part of the ground, record, milestone, crowd size, speed or shot distance.
 - Write numbers exactly as given, as digits.
 - Do not repeat the ball number or "seq".
 - Vary the wording between balls.
@@ -74,11 +76,12 @@ Reply with JSON only: {"lines":[{"seq":<seq>,"text":"<line>"}]}`;
  * rate-limited model means later commentary, not more requests.
  */
 export class CommentaryQueue {
-  constructor({ llm, save, intervalMs = 10_000, maxBatch = 12, useLlm = () => true }) {
+  constructor({ llm, save, intervalMs = 10_000, maxBatch = 12, live = false, useLlm = () => true }) {
     this.llm = llm;
     this.save = save; // (ball, { text, source })
     this.intervalMs = intervalMs;
     this.maxBatch = maxBatch;
+    this.live = live; // an operator's match: fans are waiting for the line
     this.useLlm = useLlm;
     this.pending = [];
     this.running = false;
@@ -112,27 +115,34 @@ export class CommentaryQueue {
   }
 
   async write(batch, withLlm) {
-    const lines = withLlm ? await this.ask(batch.filter((b) => this.useLlm(b.matchId))) : new Map();
-    for (const ball of batch) {
-      const text = lines.get(`${ball.matchId}:${ball.seq}`);
-      await this.save(ball, text ? { text, source: 'ai' } : { text: builtInLine(ball), source: 'built-in' });
-    }
+    // seq repeats across matches, so each request covers one match, and none waits for another.
+    const matches = [...new Set(batch.map((b) => b.matchId))];
+    const results = await Promise.allSettled(matches.map(async (matchId) => {
+      const balls = batch.filter((b) => b.matchId === matchId);
+      const lines = withLlm && this.useLlm(matchId) ? await this.ask(balls) : new Map();
+      for (const ball of balls) {
+        const text = lines.get(ball.seq);
+        await this.save(ball, text ? { text, source: 'ai' } : { text: builtInLine(ball), source: 'built-in' });
+      }
+    }));
+    const failed = results.find((r) => r.status === 'rejected');
+    if (failed) throw failed.reason;
   }
 
-  async ask(batch) {
+  /** One request for the balls of one match. Resolves to the lines that passed the guard, by seq. */
+  async ask(balls) {
     const good = new Map();
-    // seq repeats across matches, so each request covers a single match.
-    for (const matchId of new Set(batch.map((b) => b.matchId))) {
-      const balls = batch.filter((b) => b.matchId === matchId);
-      const names = balls.flatMap((b) => [b.striker, b.nonStriker, b.bowler, b.wicket?.playerOut].filter(Boolean).map((p) => p.name));
-      const reply = await this.llm.json({
-        system: SYSTEM, user: balls.map(ballFacts).join('\n'), maxTokens: 300 + balls.length * 90, timeoutMs: 8000, background: true,
-      });
-      for (const line of Array.isArray(reply?.lines) ? reply.lines : []) {
-        const ball = balls.find((b) => b.seq === Number(line?.seq));
-        const text = cleanLine(line?.text, 220);
-        if (ball && text && !findUngrounded(text, ballFacts(ball), names)) good.set(`${matchId}:${ball.seq}`, text);
-      }
+    const names = balls.flatMap((b) => [b.striker, b.nonStriker, b.bowler, b.wicket?.playerOut].filter(Boolean).map((p) => p.name));
+    const reply = await this.llm.json({
+      system: SYSTEM,
+      user: balls.map(ballFacts).join('\n'),
+      maxTokens: 300 + balls.length * 90,
+      ...(this.live ? { live: true, timeoutMs: 5000, attemptMs: 2500 } : { background: true, timeoutMs: 8000 }),
+    });
+    for (const line of Array.isArray(reply?.lines) ? reply.lines : []) {
+      const ball = balls.find((b) => b.seq === Number(line?.seq));
+      const text = cleanLine(line?.text, 220);
+      if (ball && text && !findUngrounded(text, ballFacts(ball), names)) good.set(ball.seq, text);
     }
     return good;
   }

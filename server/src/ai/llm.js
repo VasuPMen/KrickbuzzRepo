@@ -6,6 +6,8 @@
  * empty one in minutes. So there are two queues for the same models: a waiting fan (questions,
  * moderation) gets the fastest provider first, and background work (commentary, summaries)
  * starts from the other end and leaves the fast one alone if there is any alternative.
+ * Commentary on a match an operator is scoring sits between the two: fans are watching for it, so
+ * it may use every fast model except the first, which stays free for fans' own requests.
  */
 const env = process.env;
 
@@ -37,9 +39,10 @@ export class Llm {
     return this.providers.length > 0;
   }
 
-  /** The order to try models in, for a fan who is waiting or for background work. */
-  order(background) {
+  /** The order to try models in: for a waiting fan, for live commentary, or for background work. */
+  order({ background = false, live = false } = {}) {
     const ready = (p) => p.coolUntil <= Date.now();
+    if (live) return (this.providers.length > 1 ? this.providers.slice(1) : this.providers).filter(ready);
     if (!background) {
       // Rate-limited models go last instead of being dropped: a late answer beats none.
       return [...this.providers.filter(ready), ...this.providers.filter((p) => !ready(p))];
@@ -51,14 +54,15 @@ export class Llm {
 
   /**
    * Ask for a JSON object. Resolves to it, or to null if no model gave a usable one in time.
+   * `attemptMs` limits each model, so one that hangs leaves time for the next.
    */
-  async json({ system, user, maxTokens = 800, timeoutMs = 6000, background = false }) {
+  async json({ system, user, maxTokens = 800, timeoutMs = 6000, attemptMs = timeoutMs, background = false, live = false }) {
     const deadline = Date.now() + timeoutMs;
-    for (const provider of this.order(background)) {
+    for (const provider of this.order({ background, live })) {
       const left = deadline - Date.now();
       if (left < 200) break;
       try {
-        return parseJson(await this.call(provider, { system, user, maxTokens, timeoutMs: left }));
+        return parseJson(await this.call(provider, { system, user, maxTokens, timeoutMs: Math.min(left, attemptMs) }));
       } catch (err) {
         this.warn(provider, err);
       }

@@ -126,6 +126,18 @@ describe('commentary', () => {
     expect(saved[1]).toEqual([b.seq, { text: builtInLine(b), source: 'built-in' }]);
   });
 
+  it('does not hold up one match while another waits for its lines', async () => {
+    const saved = [];
+    const queue = new CommentaryQueue({
+      llm: { available: true, json: () => new Promise(() => {}) },
+      useLlm: (id) => id === 'slow',
+      save: async (ball) => { saved.push(ball.matchId); },
+    });
+    queue.write([{ ...balls[0], matchId: 'slow' }, { ...balls[0], matchId: 'quick' }], true);
+    await new Promise((r) => { setTimeout(r, 20); });
+    expect(saved).toEqual(['quick']);
+  });
+
   it('returns at once, however slow the LLM is', () => {
     const queue = new CommentaryQueue({ llm: { available: true, json: () => new Promise(() => {}) }, save: async () => {} });
     const started = performance.now();
@@ -189,15 +201,30 @@ describe('llm client', () => {
     expect(fetchImpl.mock.calls.filter(([u]) => u.startsWith('http://a'))).toHaveLength(1);
   });
 
+  it('gives live commentary the fast models, but leaves the first one for fans', async () => {
+    const asked = [];
+    const llm = new Llm({
+      providers: ['g1', 'g2', 'slow'].map((model) => ({ name: model[0], url: 'http://x', key: 'k', model, extra: {} })),
+      fetchImpl: (url, { body, signal }) => {
+        asked.push(JSON.parse(body).model);
+        if (asked.length === 1) return new Promise((_, reject) => { signal.addEventListener('abort', () => reject(signal.reason)); });
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: '{"ok":1}' } }] }) });
+      },
+    });
+    // The first model tried hangs: its attempt is cut short and the next one answers.
+    expect(await llm.json({ system: '', user: '', live: true, timeoutMs: 1000, attemptMs: 50 })).toEqual({ ok: 1 });
+    expect(asked).toEqual(['g2', 'slow']);
+  });
+
   it('keeps background work away from the fast provider that fans rely on', () => {
     const llm = new Llm({ providers: [provider('a'), provider('a'), provider('b')] });
-    expect(llm.order(false).map((p) => p.name)).toEqual(['a', 'a', 'b']);
-    expect(llm.order(true).map((p) => p.name)).toEqual(['b']);
+    expect(llm.order().map((p) => p.name)).toEqual(['a', 'a', 'b']);
+    expect(llm.order({ background: true }).map((p) => p.name)).toEqual(['b']);
     llm.providers[0].coolUntil = Date.now() + 5000;
     llm.providers[2].coolUntil = Date.now() + 5000;
-    expect(llm.order(false)[0]).toBe(llm.providers[1]);
-    expect(llm.order(true)).toEqual([]);
-    expect(new Llm({ providers: [provider('a')] }).order(true)).toHaveLength(1);
+    expect(llm.order()[0]).toBe(llm.providers[1]);
+    expect(llm.order({ background: true })).toEqual([]);
+    expect(new Llm({ providers: [provider('a')] }).order({ background: true })).toHaveLength(1);
   });
 
   it('drops JSON mode for a model that does not support it', async () => {
