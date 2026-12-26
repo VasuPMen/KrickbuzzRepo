@@ -37,7 +37,7 @@ describe('operator access', () => {
   it('is for admins only', async () => {
     const fan = await api.fan();
     const { id } = await create();
-    for (const [path, body] of [['', details], [`/${id}/start`, {}], [`/${id}/score`, {}], [`/${id}/undo`, {}], [`/${id}/end`, {}]]) {
+    for (const [path, body] of [['', details], [`/${id}/start`, {}], [`/${id}/score`, {}], [`/${id}/undo`, {}], [`/${id}/end-innings`, {}], [`/${id}/end`, {}]]) {
       expect((await api.post(`/api/matches${path}`, body)).status).toBe(401);
       expect((await api.post(`/api/matches${path}`, body, fan.token)).status).toBe(403);
     }
@@ -154,6 +154,49 @@ describe('a hand-scored match', () => {
     const back = await api.post(`/api/matches/${id}/undo`, { seq: 7 }, admin);
     expect(back.body.match).toMatchObject({ status: 'live', result: null, latestSeq: 6 });
     expect((await score(id, { ...chase, runs: 0 })).status).toBe(201);
+  });
+
+  it('ends an innings early, reopens it, and decides the match on the runs scored', async () => {
+    const { id } = await create({ oversPerInnings: 3 });
+    const endInnings = async (seq) => api.post(`/api/matches/${id}/end-innings`, { seq }, admin);
+    const undo = (seq) => api.post(`/api/matches/${id}/undo`, { seq }, admin);
+    const ask = async (body) => (await api.post(`/api/matches/${id}/questions`, body, admin)).body.question;
+    const question = async (q) => (await api.get(`/api/matches/${id}/questions`)).body.questions.find((x) => x.id === q.id);
+    const wickets = { subject: 'wickets', innings: 1, options: ['0', '1+'] };
+    const [now, later] = [await ask({ ...wickets, over: 0 }), await ask({ ...wickets, over: 2 })];
+    expect((await endInnings(0)).status).toBe(409); // not started
+    await start(id);
+    expect((await endInnings(0)).status).toBe(409); // nothing bowled
+    const feed = api.feed(`matchId=${id}`);
+    await feed.until((f) => f.messages.some((m) => m.type === 'ready'));
+    await score(id, { runs: 4 });
+    await score(id, { runs: 1 });
+
+    expect((await endInnings(1)).status).toBe(409); // out of date
+    const ended = (await endInnings(2)).body.match;
+    expect(ended).toMatchObject({ status: 'live', latestSeq: 2, openOver: { innings: 2, over: 0 } });
+    expect((await endInnings(2)).status).toBe(409); // already ended
+    expect(await question(now)).toMatchObject({ status: 'settled', answer: 0 });
+    expect((await question(later)).status).toBe('void');
+    await feed.until((f) => f.balls.length === 3); // the last ball again, now ending the innings
+    expect(feed.balls.at(-1)).toMatchObject({ seq: 2, runs: 1, inningsComplete: true });
+
+    const reopened = (await undo(2)).body.match;
+    expect(reopened).toMatchObject({ latestSeq: 2, score: { innings: 1, runs: 5 }, openOver: { innings: 1, over: 1 } });
+    expect((await question(now)).status).toBe('open');
+    expect((await question(later)).status).toBe('open');
+    expect((await score(id, { runs: 2, strikerId: '1-2', nonStrikerId: '1-1' })).status).toBe(201);
+    await endInnings(3);
+
+    const chase = { strikerId: '2-1', nonStrikerId: '2-2', bowlerId: '1-1' };
+    const first = await score(id, { ...chase, runs: 3 });
+    expect(first.body.match.score).toMatchObject({ innings: 2, target: 8, runsNeeded: 5 });
+    const done = (await endInnings(4)).body.match;
+    expect(done).toMatchObject({ status: 'completed', result: 'North Stars won by 4 runs', openOver: null });
+    expect((await undo(4)).body.match).toMatchObject({ status: 'live', result: null, latestSeq: 4 });
+    const { balls } = (await api.get(`/api/matches/${id}/balls?since=0`)).body;
+    expect(balls.map((b) => [b.seq, b.runs, Boolean(b.inningsComplete)])).toEqual([[1, 4, false], [2, 1, false], [3, 2, true], [4, 3, false]]);
+    feed.close();
   });
 
   it('can be ended without a result, and deleted', async () => {

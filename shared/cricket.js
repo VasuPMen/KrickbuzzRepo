@@ -211,17 +211,29 @@ export function applyBall(prev, ball) {
     if (over.conceded === 0) bowler.maidens += 1;
     swapStrike(inn);
   }
-  if (allOut || oversDone || chased) {
-    inn.complete = true;
-    inn.overInProgress = false;
-    if (inn.number === 2) {
-      state.complete = true;
-      state.result = resultOf(state);
-    }
-  }
+  // `closes`: the operator ended the innings after this ball.
+  if (allOut || oversDone || chased || ball.closes) finishInnings(state, inn);
 
   state.lastSeq = ball.seq ?? state.lastSeq;
   state.lastBall = ball;
+  return state;
+}
+
+function finishInnings(state, inn) {
+  inn.complete = true;
+  inn.overInProgress = false;
+  if (inn.number === 2) {
+    state.complete = true;
+    state.result = resultOf(state);
+  }
+}
+
+/** The match as it would stand if the innings in progress ended now. */
+export function closeInnings(prev) {
+  const state = { ...prev, innings: prev.innings.slice() };
+  const inn = cloneInnings(currentInnings(state));
+  state.innings[state.innings.length - 1] = inn;
+  finishInnings(state, inn);
   return state;
 }
 

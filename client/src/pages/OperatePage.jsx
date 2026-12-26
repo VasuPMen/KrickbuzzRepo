@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { previewLineUp } from '@krikbuzz/shared';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { closeInnings, currentInnings, previewLineUp } from '@krikbuzz/shared';
 import { AdminOnly } from '../components/AdminOnly.jsx';
 import { Scoreboard } from '../components/Scoreboard.jsx';
 import { QuestionDesk } from '../components/QuestionDesk.jsx';
@@ -19,15 +19,13 @@ export function OperatePage() {
   return <AdminOnly><Operate key={id} id={id} /></AdminOnly>;
 }
 
-/** Everything the operator does to one match: toss, scoring, undo, end, delete. */
+/** Everything the operator does to one match: toss, scoring, undo, ending it, predictions. */
 function Operate({ id }) {
-  const navigate = useNavigate();
   // In the address, so a refresh keeps the operator where they were.
   const [params, setParams] = useSearchParams();
   const section = SECTIONS.some((s) => s.id === params.get('section')) ? params.get('section') : 'live';
   const [toast, setToast] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState(null); // 'end' | 'delete'
   const [resync, setResync] = useState(0);
   const [board, setBoard] = useState(null);
   const asked = useQuestions(id, resync);
@@ -66,11 +64,10 @@ function Operate({ id }) {
 
   const online = connection === 'live';
   const view = previewLineUp(game, match.lineup);
-  const act = async (path, body, method = 'POST') => {
+  const act = async (path, body) => {
     setBusy(true);
     try {
-      await api(`/matches/${id}${path}`, { method, body });
-      setConfirming(null);
+      await api(`/matches/${id}${path}`, { method: 'POST', body });
       return true;
     } catch (err) {
       notify(err.message, 'bad');
@@ -94,24 +91,14 @@ function Operate({ id }) {
             {!match.abandoned && <UndoLast last={game.lastBall} disabled={!online || busy} onUndo={() => act('/undo', { seq: game.lastSeq })} />}
           </section>
         )}
-        <div className="actions manage">
-          {match.status === 'upcoming' && <Link className="button ghost" to={`/operate/${id}/edit`}>Edit teams and details</Link>}
-          {match.status === 'live' && <button type="button" className="button ghost" onClick={() => setConfirming('end')}>End without a result</button>}
-          <button type="button" className="button ghost" onClick={() => setConfirming('delete')}>Delete match</button>
-        </div>
-        {confirming && (
-          <div className="confirm" role="alertdialog" aria-label={confirming === 'end' ? 'End match' : 'Delete match'}>
-            <p>{confirming === 'end'
-              ? 'End this match with no result? You cannot score it again afterwards.'
-              : `Delete ${match.title}, with its score, predictions and chat? This cannot be undone.`}
-            </p>
-            <div className="actions">
-              {confirming === 'end'
-                ? <button type="button" className="button danger" disabled={busy} onClick={() => act('/end')}>End match</button>
-                : <button type="button" className="button danger" disabled={busy} onClick={async () => { if (await act('', undefined, 'DELETE')) navigate('/', { replace: true }); }}>Delete match</button>}
-              <button type="button" className="button ghost" autoFocus onClick={() => setConfirming(null)}>Keep it</button>
-            </div>
-          </div>
+        {match.status === 'upcoming' && <div className="actions manage"><Link className="button ghost" to={`/operate/${id}/edit`}>Edit teams and details</Link></div>}
+        {match.status === 'live' && (
+          <EndPlay
+            game={game}
+            disabled={!online || busy}
+            onEndInnings={() => act('/end-innings', { seq: game.lastSeq })}
+            onNoResult={() => act('/end')}
+          />
         )}
       </Panel>
       <Panel id="predict" active={section === 'predict'}>
@@ -122,6 +109,45 @@ function Operate({ id }) {
         {toast && <p key={toast.at} className={`toast ${toast.tone}`}>{toast.text}</p>}
       </div>
     </main>
+  );
+}
+
+/** End innings, End match, and the question each one asks first. */
+function EndPlay({ game, disabled, onEndInnings, onNoResult }) {
+  const [asking, setAsking] = useState(null); // 'innings' | 'match'
+  const last = currentInnings(game);
+  const inn = last && !last.complete ? last : null;
+  const name = (teamId) => game.teams.find((t) => t.id === teamId).name;
+  // What the scores as they stand would mean, from the same rules the server uses.
+  const result = inn?.number === 2 ? closeInnings(game).result.text : null;
+  const run = async (work) => { if (await work()) setAsking(null); };
+  const innings = asking === 'innings' && inn;
+
+  return (
+    <>
+      <div className="actions manage">
+        <button type="button" className="button ghost" disabled={disabled || !inn} onClick={() => setAsking('innings')}>End innings</button>
+        <button type="button" className="button ghost" disabled={disabled} onClick={() => setAsking('match')}>End match</button>
+      </div>
+      {(innings || asking === 'match') && (
+        <div className="confirm" role="alertdialog" aria-label={innings ? 'End innings' : 'End match'}>
+          {innings && (
+            <p>
+              End the {name(inn.battingTeam)} innings at {inn.runs}/{inn.wickets}? {result
+                ? `That ends the match: ${result}.`
+                : `${name(inn.bowlingTeam)} will need ${inn.runs + 1} to win.`}
+            </p>
+          )}
+          {!innings && <p>{result ? `End the match now? On the scores so far: ${result}.` : 'End the match with no result? The second side has not batted, so nobody can win.'} {result ? 'If you choose no result, you' : 'You'} cannot score it again afterwards.</p>}
+          <div className="actions">
+            {innings && <button type="button" className="button danger" disabled={disabled} onClick={() => run(onEndInnings)}>End innings</button>}
+            {!innings && result && <button type="button" className="button danger" disabled={disabled} onClick={() => run(onEndInnings)}>End with this result</button>}
+            {!innings && <button type="button" className={`button ${result ? 'ghost' : 'danger'}`} disabled={disabled} onClick={() => run(onNoResult)}>{result ? 'No result' : 'End match'}</button>}
+            <button type="button" className="button ghost" autoFocus onClick={() => setAsking(null)}>Keep playing</button>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

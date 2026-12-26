@@ -186,7 +186,8 @@ function Announcer({ balls }) {
     if (!last || last.seq === seen.current) return;
     seen.current = last.seq;
     const score = `${last.score.runs} for ${last.score.wickets}`;
-    if (last.wicket) setText(`Wicket. ${last.wicket.playerOut.name} out, ${last.wicket.kind}. ${score}.`);
+    if (last.closes) setText(`Innings over. ${score}.`);
+    else if (last.wicket) setText(`Wicket. ${last.wicket.playerOut.name} out, ${last.wicket.kind}. ${score}.`);
     else if (last.boundary) setText(`${last.boundary === 4 ? 'Four' : 'Six'} by ${last.striker.name}. ${score}.`);
     else if (last.overComplete) setText(`End of over ${last.over + 1}. ${score}.`);
   }, [balls]);

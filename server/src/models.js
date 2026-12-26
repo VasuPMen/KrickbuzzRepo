@@ -63,6 +63,7 @@ const ballSchema = new Schema({
   freeHit: Boolean,
   wicket: Mixed,
   score: Mixed,
+  closes: Boolean, // the operator ended the innings after this ball
   overComplete: Boolean,
   inningsComplete: Boolean,
   matchComplete: Boolean,

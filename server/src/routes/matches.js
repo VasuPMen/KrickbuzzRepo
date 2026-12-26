@@ -106,6 +106,10 @@ export function matchRoutes({ hub, bus, limiter, llm, activity, operator }) {
     await operator.undo(req.params.id, req.body);
     await showMatch(res, req.params.id);
   });
+  router.post('/:id/end-innings', ...admin, async (req, res) => {
+    await operator.endInnings(req.params.id, req.body);
+    await showMatch(res, req.params.id);
+  });
   router.post('/:id/end', ...admin, async (req, res) => {
     await operator.end(req.params.id);
     await showMatch(res, req.params.id);

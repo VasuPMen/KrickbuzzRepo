@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { applyBall, createGame, nextOpenOver } from '@krikbuzz/shared';
+import { applyBall, createGame, currentInnings, nextOpenOver } from '@krikbuzz/shared';
 import { completeBall } from '../engine/completeBall.js';
 import { readLineUp, scoreBall } from '../engine/scoreBall.js';
 import { teamsOf } from '../engine/teams.js';
@@ -193,6 +193,7 @@ export class Operator {
       const last = await Ball.findOne({ matchId }).sort({ seq: -1 }).lean();
       if (!last) conflict('NOTHING_TO_UNDO', 'No ball has been scored yet.');
       if (seq !== last.seq) conflict('OUT_OF_DATE', 'The score has moved on. Check the last ball, then try again.');
+      if (last.closes) return this.setClosed(match, false); // the innings reopens, and the ball stays
 
       this.commentary.drop(matchId, seq);
       await Ball.deleteOne({ _id: last._id });
@@ -204,7 +205,50 @@ export class Operator {
       if (last.inningsComplete) await InningsSummary.deleteOne({ matchId, game: last.game, innings: last.innings });
       this.bus.publish({ type: 'undo', matchId, seq, rev: match.rev + 1 });
       if (last.matchComplete) this.changed(matchId);
+      return undefined;
     });
+  }
+
+  /** Declared, or cut short: the next side bats, or the match is decided on the runs scored. */
+  endInnings(matchId, { seq }) {
+    return this.locked(matchId, async (match) => {
+      if (!match.running) conflict('NOT_LIVE', 'Only a live match has an innings to end.');
+      const state = await this.state(match);
+      if (seq !== state.lastSeq) conflict('OUT_OF_DATE', 'The score has moved on. Check it, then try again.');
+      const inn = currentInnings(state);
+      if (!inn || inn.complete) conflict('NO_INNINGS', 'No innings is in progress.');
+      await this.setClosed(match, true);
+    });
+  }
+
+  /**
+   * End or reopen an innings by changing its last ball. Everyone folds the same balls, so the score,
+   * target and result follow. Fans get it as an undo and then the same ball again.
+   */
+  async setClosed(match, closes) {
+    const matchId = match._id;
+    const balls = await ballStore.ballsOfGame(matchId, 1);
+    const last = balls.pop();
+    const before = balls.reduce(applyBall, createGame({ teams: teamsOf(match), oversPerInnings: match.oversPerInnings, manual: true }));
+    const { ball, state } = completeBall(before, { ...last, closes }, () => new Date(last.ts));
+    const { overComplete, inningsComplete, matchComplete, result } = ball;
+
+    // Lock predictions first, as for any ball.
+    await Match.updateOne({ _id: matchId }, { $set: { open: nextOpenOver(state, { loop: false }), running: !state.complete }, $inc: { rev: 1 } });
+    const stored = await Ball.findOneAndUpdate(
+      { matchId, seq: last.seq },
+      { $set: { closes, overComplete, inningsComplete, matchComplete, result } },
+      { returnDocument: 'after', projection: { commentary: 1 } },
+    ).lean();
+    if (!closes) {
+      await reopenOver(matchId, last);
+      await reopenQuestions(matchId, last);
+      await InningsSummary.deleteOne({ matchId, game: last.game, innings: last.innings });
+    }
+    this.bus.publish({ type: 'undo', matchId, seq: last.seq, rev: match.rev + 1 });
+    this.bus.publish({ ...ball, commentary: stored.commentary });
+    await this.onBall({ matchId, ball, state, again: true });
+    if (matchComplete || last.matchComplete) this.changed(matchId);
   }
 
   // --- prediction questions ---

@@ -201,6 +201,14 @@ export function ScoringPad({ match, game, online, notify }) {
 
 export function UndoLast({ last, disabled, onUndo }) {
   if (!last) return null;
+  if (last.closes) {
+    return (
+      <div className="undo">
+        <span>You ended this innings after ball {last.label}.</span>
+        <button type="button" className="button ghost" disabled={disabled} onClick={onUndo}>Reopen innings</button>
+      </div>
+    );
+  }
   return (
     <div className="undo">
       <span>Last ball {last.label}: <b>{ballLabel(last)}</b>, {last.bowler.name} to {last.striker.name}</span>
