@@ -31,6 +31,8 @@ async function clockOffset() {
   return Math.abs(best.offset) > 1000 ? best.offset : 0;
 }
 
+let retries = 0;
+
 class Client {
   constructor(id) {
     this.id = id;
@@ -39,13 +41,30 @@ class Client {
     this.errors = [];
   }
 
-  connect(since) {
+  /** A dropped handshake is retried, as the app does. Only delivery is measured, not connecting. */
+  async connect(since) {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await this.open(since);
+        return;
+      } catch (err) {
+        if (attempt === 4) throw err;
+        retries += 1;
+        await sleep(500 * attempt);
+      }
+    }
+  }
+
+  open(since) {
     this.ready = false;
     return new Promise((resolve, reject) => {
       const query = since === undefined ? '' : `&since=${since}`;
-      this.ws = new WebSocket(`${base.replace(/^http/, 'ws')}/ws?matchId=demo${query}`);
-      this.ws.on('error', reject);
-      this.ws.on('message', (raw) => {
+      const ws = new WebSocket(`${base.replace(/^http/, 'ws')}/ws?matchId=demo${query}`);
+      this.ws = ws;
+      ws.on('error', reject);
+      ws.on('message', (raw) => {
+        // This fan has left: whatever still arrives while the connection closes does not count.
+        if (this.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
         const at = Date.now();
         const msg = JSON.parse(raw);
         if (msg.type === 'ready') { this.ready = true; resolve(); }
@@ -99,9 +118,13 @@ console.log(`deliveries:          ${latencies.length}`);
 console.log(`latency from bowled: p50 ${at(0.5)} ms, p95 ${at(0.95)} ms, max ${latencies.at(-1)} ms`);
 console.log(`first to last fan:   ${spread} ms at worst`);
 console.log(`reconnects:          ${droppers.length} clients, ${Math.min(...replayed)} to ${Math.max(...replayed)} balls replayed each`);
+console.log(`connection retries:  ${retries}`);
 console.log(`missing balls:       ${missing}`);
 console.log(`out of order:        ${errors.length}`);
 errors.slice(0, 5).forEach((e) => console.log(`  ${e}`));
+
+const slow = clients.filter((c) => c.live.some(({ at: t, ts }) => t + offset - ts > 1000)).length;
+if (slow) console.log(`clients with a late ball: ${slow} of ${count}`);
 
 const pass = byBall.size > 0 && !missing && !errors.length && latencies.at(-1) < 1000 && Math.min(...replayed) > 0;
 console.log(pass ? 'PASS' : 'FAIL');

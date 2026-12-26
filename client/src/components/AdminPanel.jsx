@@ -34,7 +34,6 @@ export function AdminPanel({ matchId, status, onChanged, notify }) {
           <option value="" disabled>Choose</option>
           <option value="1000">1</option>
           <option value="2000">2</option>
-          <option value="2000">2</option>
           <option value="3000">3</option>
         </select>
         {matchId !== 'demo' && (live
