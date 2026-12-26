@@ -1,5 +1,6 @@
 import { Link, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './lib/auth.jsx';
+import { useNewVersion } from './lib/update.js';
 import { AuthPage } from './pages/AuthPage.jsx';
 import { HomePage } from './pages/HomePage.jsx';
 import { MatchFormPage } from './pages/MatchFormPage.jsx';
@@ -8,10 +9,16 @@ import { NotFoundPage } from './pages/NotFoundPage.jsx';
 import { OperatePage } from './pages/OperatePage.jsx';
 
 export function App() {
+  const stale = useNewVersion(useLocation().pathname);
   return (
     <>
       <a className="skip-link" href="#main">Skip to content</a>
       <Header />
+      {stale && (
+        <p className="new-version" role="status">
+          Krikbuzz Live has been updated. <button type="button" className="link" onClick={() => window.location.reload()}>Refresh</button>
+        </p>
+      )}
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/match/:id" element={<MatchPage />} />

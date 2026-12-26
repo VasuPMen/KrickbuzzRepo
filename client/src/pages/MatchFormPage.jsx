@@ -81,7 +81,7 @@ function MatchForm() {
                 </div>
                 <label htmlFor={`players-${side}`}>Players, one on each line{form.upcoming ? ' (optional)' : ''}</label>
                 <textarea id={`players-${side}`} value={team.players} required={!form.upcoming} rows={form.upcoming ? 4 : 11} aria-describedby={`count-${side}`} onChange={(e) => setTeam(side, { players: e.target.value })} />
-                <small id={`count-${side}`}>{namesIn(team.players).length} of 11 players added. {form.upcoming ? 'You can add them later.' : 'At least 2 are needed.'}</small>
+                <small id={`count-${side}`}>{namesIn(team.players).length} of 11 players added. {form.upcoming ? 'You can add them later.' : 'At least 2 are needed. No lineup yet? Tick "Upcoming match" above.'}</small>
               </fieldset>
             ))}
           </div>
