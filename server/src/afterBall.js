@@ -10,7 +10,7 @@ import { pushWicket } from './services/push.js';
  * What follows a ball once fans already have it. Runs only on the instance bowling the match.
  * Each job fails alone, and none can delay the next ball.
  */
-export function createAfterBall({ bus, llm, commentary, historyBalls = 0 }) {
+export function createAfterBall({ bus, llm, commentary, historyBalls = 0, useLlm = () => true }) {
   const job = (name, fn) => fn().catch((err) => console.error(`[after-ball] ${name}:`, err.message));
 
   /**
@@ -46,7 +46,11 @@ export function createAfterBall({ bus, llm, commentary, historyBalls = 0 }) {
     if (ball.inningsComplete) {
       job('summary', async () => {
         const inn = currentInnings(state);
-        const summary = { game: ball.game, innings: ball.innings, battingTeam: inn.battingTeam, ...(await summariseInnings(state, inn, llm)) };
+        // The demo ends an innings every few minutes, day and night: no AI unless someone is watching,
+        // and never the models that fans' chat and questions depend on.
+        const writer = useLlm(matchId) ? llm : { available: false };
+        const written = await summariseInnings(state, inn, writer, { anyModel: Boolean(state.manual) });
+        const summary = { game: ball.game, innings: ball.innings, battingTeam: inn.battingTeam, ...written };
         // The operator may have taken this ball back while the summary was being written.
         if (!(await Ball.exists({ matchId, seq: ball.seq, ts: ball.ts, inningsComplete: true }))) return;
         await InningsSummary.updateOne({ matchId, game: ball.game, innings: ball.innings }, { $setOnInsert: summary }, { upsert: true });

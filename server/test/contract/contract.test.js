@@ -222,7 +222,7 @@ describe('predictions', () => {
     const { leaderboard } = (await api.get('/api/matches/demo/leaderboard')).body;
     const winner = fans[buckets.indexOf(actual)];
     const row = leaderboard.find((r) => r.userId === winner.user.id);
-    if (!LIVE || leaderboard.length < 50) expect(row).toMatchObject({ points: 10, correct: 1 });
+    if (!LIVE || leaderboard.length < 1000) expect(row).toMatchObject({ points: 10, correct: 1 });
     expect(JSON.stringify(leaderboard)).not.toContain('@');
   });
 });

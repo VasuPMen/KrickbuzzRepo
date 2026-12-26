@@ -39,9 +39,10 @@ export async function startServer({ port = config.port, llm = new Llm() } = {}) 
   const limiter = new RateLimiter({ redis: bus.pub });
   const activity = createActivity();
 
+  const useLlm = (matchId) => !config.ai.saveQuotaWhenIdle || hub.viewers(matchId) > 0 || activity.recent(matchId);
   const commentaryOptions = {
     llm,
-    useLlm: (matchId) => !config.ai.saveQuotaWhenIdle || hub.viewers(matchId) > 0 || activity.recent(matchId),
+    useLlm,
     async save(ball, { text, source }) {
       // ts as well as seq: an operator may have replaced this ball in the meantime.
       const { matchedCount } = await Ball.updateOne({ matchId: ball.matchId, seq: ball.seq, ts: ball.ts }, { $set: { commentary: { text, source } } });
@@ -60,7 +61,7 @@ export async function startServer({ port = config.port, llm = new Llm() } = {}) 
     close: () => [demoLines, liveLines].forEach((q) => q.close()),
   };
 
-  const onBall = createAfterBall({ bus, llm, commentary, historyBalls: config.historyBalls });
+  const onBall = createAfterBall({ bus, llm, commentary, historyBalls: config.historyBalls, useLlm });
   const operator = new Operator({ bus, hub, onBall, commentary });
   const app = createApp({ hub, bus, limiter, llm, activity, operator });
   const http = createServer(app);

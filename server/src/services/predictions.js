@@ -104,7 +104,8 @@ export async function settleLeftovers(matchId) {
   }
 }
 
-export async function leaderboard(matchId, { game = null, limit = 50 } = {}) {
+/** Every scorer, within reason: a fan who has just scored must find themself, however full the top is. */
+export async function leaderboard(matchId, { game = null, limit = 1000 } = {}) {
   const rows = await Prediction.aggregate([
     { $match: { matchId, status: 'scored', ...(game ? { game } : {}) } },
     { $set: { right: { $eq: ['$points', 10] } } },

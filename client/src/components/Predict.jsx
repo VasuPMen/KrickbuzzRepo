@@ -136,6 +136,8 @@ export function Predict({ matchId, match, game, settled, resync, notify, online,
   );
 }
 
+const TOP = 50; // also how many rows a live update carries
+
 export function Leaderboard({ matchId, live, resync, game, loop, empty = 'Nobody has scored yet. Get a prediction right to go on the board.' }) {
   const { user } = useAuth();
   const [scope, setScope] = useState('all');
@@ -151,7 +153,9 @@ export function Leaderboard({ matchId, live, resync, game, loop, empty = 'Nobody
   useEffect(() => { load(); }, [load, resync, game]);
   useEffect(() => {
     if (!live) return;
-    if (scope === 'all') setRows(live);
+    // A full live update may leave this fan out, so fetch the board that has their row.
+    const complete = live.length < TOP || !user || live.some((r) => r.userId === user.id);
+    if (scope === 'all' && complete) setRows(live);
     else load();
   }, [live]);
 
@@ -171,7 +175,7 @@ export function Leaderboard({ matchId, live, resync, game, loop, empty = 'Nobody
       {rows?.length === 0 && <p className="muted">{empty}</p>}
       {rows?.length > 0 && (
         <ol>
-          {rows.map((r) => (
+          {rows.filter((r, i) => i < TOP || r.userId === user?.id).map((r) => (
             <li key={r.userId} className={r.userId === user?.id ? 'me' : ''}>
               <span className="rank">{r.rank}</span>
               <span>{r.name}{r.userId === user?.id && ' (you)'}<small>{r.correct} of {r.predictions} spot on</small></span>

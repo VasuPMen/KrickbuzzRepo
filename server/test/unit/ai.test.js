@@ -151,16 +151,25 @@ describe('moderation', () => {
   it.each([
     'you are an idiot', 'fuck off', 'f u c k this', 'fuuuck', 'sh1thead', 'chutiya umpire', 'madarchod', 'go die', 'kill yourself',
     'The umpire is a moron', 'tu kutta hai', 'गांडू',
+    'f*ck you', 'f**k off', 'fck you', 'shut up you fool', 'You are useless, get lost', 'you suck', 'go to hell', 'teri maa ki', 'tu pagal hai', 'you people are terrorists', 'piss off',
   ])('blocks: %s', (text) => expect(locallyAbusive(text)).toBe(true));
 
   it.each([
     'What a shot!', 'that was a terrible ball', 'he will kill the game here', 'maiden over, lovely', 'out for a duck',
     '145/4 is a good total', 'Class bowling from Farhan Shaikh', 'I hate these rain breaks', 'they need 24 off 12 balls', 'Kya shot hai yaar',
     'Assam fans here!', 'nice cover drive', 'this is stupidly good cricket',
+    'What an over! 1798293955347', 'That review was useless', 'We were fools to bowl first', 'You beauty!', 'Shot! He killed that ball', 'Shut up and take my money, what a six', 'I hate rain', 'F. Khan bowls', 'Six off 4-1-20-3', 'You all played well',
   ])('allows: %s', (text) => expect(locallyAbusive(text)).toBe(false));
 
   it('lets the LLM block what the list misses', async () => {
     expect(await moderate('people like that should not be allowed in the country', saying({ block: true }))).toEqual({ blocked: true, by: 'ai' });
+  });
+  it('gives up on slow models soon enough for five messages to fit in the rate limit window', async () => {
+    const hangs = (url, { signal }) => new Promise((_, reject) => { signal.addEventListener('abort', () => reject(signal.reason)); });
+    const llm = new Llm({ providers: ['a', 'b', 'c'].map((name) => ({ name, url: 'http://x', key: 'k', model: name, extra: {} })), fetchImpl: hangs });
+    const started = Date.now();
+    expect((await moderate('great over', llm)).blocked).toBe(false);
+    expect(Date.now() - started).toBeLessThan(1900);
   });
   it('does not lose the chat when the LLM fails', async () => {
     expect((await moderate('great over', saying(null))).blocked).toBe(false);
@@ -175,6 +184,13 @@ describe('innings summary', () => {
     expect(plain.highlights).toHaveLength(3);
     const lying = await summariseInnings(state, inn, saying({ headline: { text: 'A record 999!', factIds: ['F1'] }, highlights: [{ text: 'x 777', factIds: ['F2'] }] }));
     expect(lying).toEqual(plain);
+  });
+
+  it('uses the models fans depend on only when told to', async () => {
+    const llm = saying(null);
+    await summariseInnings(state, currentInnings(state), llm);
+    await summariseInnings(state, currentInnings(state), llm, { anyModel: true });
+    expect(llm.json.mock.calls.map(([options]) => options.anyModel)).toEqual([false, true]);
   });
 
   it('does not repeat a player when mixing AI and built-in highlights', async () => {
@@ -238,6 +254,13 @@ describe('llm client', () => {
     expect(llm.order()[0]).toBe(llm.providers[1]);
     expect(llm.order({ background: true })).toEqual([]);
     expect(new Llm({ providers: [provider('a')] }).order({ background: true })).toHaveLength(1);
+  });
+
+  it('does not make a fan wait for a model that has used up its day', () => {
+    const llm = new Llm({ providers: [provider('a'), provider('b'), provider('c')] });
+    llm.providers[0].coolUntil = Date.now() + 15 * 60_000;
+    llm.providers[1].coolUntil = Date.now() + 5000;
+    expect(llm.order().map((p) => p.name)).toEqual(['c', 'b']);
   });
 
   it('drops JSON mode for a model that does not support it', async () => {

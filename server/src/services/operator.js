@@ -304,7 +304,7 @@ export class Operator {
   answerQuestion(matchId, id, option) {
     return this.locked(matchId, async () => {
       const question = await answerQuestion(await findQuestion(matchId, id), option);
-      return this.showQuestion(question, { leaderboard: await leaderboard(matchId) });
+      return this.showQuestion(question, { leaderboard: await leaderboard(matchId, { limit: 50 }) });
     });
   }
 

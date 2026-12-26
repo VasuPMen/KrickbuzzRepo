@@ -8,7 +8,7 @@
  * starts from the other end and leaves the fast one alone if there is any alternative.
  * Commentary on a match an operator is scoring sits between the two: fans are watching for it, so
  * it may use every fast model except the first, which stays free for fans' own requests.
- * An innings summary is background work too, but there are only two in a match: it may use any model.
+ * An innings summary is background work too, but an operator's match has only two: those may use any model.
  */
 const env = process.env;
 
@@ -48,8 +48,10 @@ export class Llm {
     const ready = (p) => p.coolUntil <= Date.now();
     if (live) return (this.providers.length > 1 ? this.providers.slice(1) : this.providers).filter(ready);
     if (!background) {
-      // Rate-limited models go last instead of being dropped: a late answer beats none.
-      return [...this.providers.filter(ready), ...this.providers.filter((p) => !ready(p))];
+      // A model that is resting briefly goes last: a late answer beats none. One that has used up its
+      // day will only refuse, and asking it would keep the fan waiting for nothing.
+      const soon = (p) => !ready(p) && p.coolUntil <= Date.now() + 60_000;
+      return [...this.providers.filter(ready), ...this.providers.filter(soon)];
     }
     const fastest = this.providers[0]?.name;
     const others = this.providers.filter((p) => p.name !== fastest);

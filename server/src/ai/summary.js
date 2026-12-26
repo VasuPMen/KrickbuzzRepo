@@ -49,7 +49,8 @@ export function builtInSummary(state, inn) {
   };
 }
 
-export async function summariseInnings(state, inn, llm) {
+/** `anyModel`: may use the models kept for fans' own requests. Not for the demo, which never stops. */
+export async function summariseInnings(state, inn, llm, { anyModel = false } = {}) {
   const fallback = builtInSummary(state, inn);
   if (!llm.available) return { ...fallback, source: 'built-in' };
 
@@ -59,7 +60,7 @@ export async function summariseInnings(state, inn, llm) {
   if (state.complete) facts.push({ id: `F${facts.length + 10}`, text: `Result: ${state.result.text}.` });
 
   const reply = await llm.json({
-    system: SYSTEM, user: facts.map((f) => `${f.id}: ${f.text}`).join('\n'), maxTokens: 500, thinkTokens: 500, timeoutMs: 15000, background: true, anyModel: true,
+    system: SYSTEM, user: facts.map((f) => `${f.id}: ${f.text}`).join('\n'), maxTokens: 500, thinkTokens: 500, timeoutMs: 15000, background: true, anyModel,
   });
   const grounded = (item) => {
     const text = cleanLine(item?.text, 320);

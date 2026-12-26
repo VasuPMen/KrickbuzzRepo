@@ -393,3 +393,17 @@ describe('predictions the operator adds', () => {
     expect((await list(id)).map((q) => q.id)).toEqual([question.id]);
   });
 });
+
+describe('a crowded leaderboard', () => {
+  it('still shows a fan who has only just scored', async () => {
+    const { id } = await create();
+    const { Prediction } = await import('../../src/models.js');
+    const { default: mongoose } = await import('mongoose');
+    const row = (points) => ({ matchId: id, game: 1, innings: 1, over: 0, bucket: '0-5', status: 'scored', points, name: 'Fan', user: new mongoose.Types.ObjectId() });
+    const last = row(0);
+    await Prediction.insertMany([...Array.from({ length: 60 }, () => row(10)), last]);
+    const { leaderboard } = (await api.get(`/api/matches/${id}/leaderboard`)).body;
+    expect(leaderboard).toHaveLength(61);
+    expect(leaderboard.at(-1)).toMatchObject({ rank: 61, userId: String(last.user), points: 0 });
+  });
+});
