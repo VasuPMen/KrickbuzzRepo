@@ -27,8 +27,8 @@ function MatchForm() {
       venue: match.venue,
       overs: String(match.oversPerInnings),
       starts: toInput(match.startsAt),
-      upcoming: Boolean(match.startsAt) || match.teams.some((t) => t.players.length < 2),
-      teams: match.teams.map((t) => ({ name: t.name, short: t.short, players: t.players.map((p) => p.name).join('\n') })),
+      upcoming: true, // only a match that has not started can be edited
+      teams: match.teams.map((t) => ({ name: t.name, short: t.short, players: t.players.map((p) => p.name).join('\n'), saved: t.players.map((p) => p.name) })),
     })).catch((err) => setError(err.message));
   }, [id]);
 
@@ -45,7 +45,8 @@ function MatchForm() {
           oversPerInnings: Number(form.overs),
           upcoming: form.upcoming,
           startsAt: form.upcoming ? fromInput(form.starts) : null,
-          teams: form.teams.map((t) => ({ name: t.name, short: t.short, players: namesIn(t.players) })),
+          // Players are hidden for an upcoming match, so a lineup already saved stays as it is.
+          teams: form.teams.map((t) => ({ name: t.name, short: t.short, players: form.upcoming ? t.saved || [] : namesIn(t.players) })),
         },
       });
       navigate(`/operate/${match.id}`, { replace: true });
@@ -63,7 +64,7 @@ function MatchForm() {
         <form className="match-form" onSubmit={submit}>
           <label className="check">
             <input type="checkbox" checked={form.upcoming} onChange={(e) => setForm({ ...form, upcoming: e.target.checked })} />
-            <span>Upcoming match<small>You can add the lineups later, even after the match starts.</small></span>
+            <span>Upcoming match<small>Add the players later on the Scoring page, before or after the match starts.</small></span>
           </label>
           <div className="pair">
             {form.teams.map((team, side) => (
@@ -79,9 +80,13 @@ function MatchForm() {
                     <input id={`short-${side}`} value={team.short} maxLength={5} autoComplete="off" placeholder="Auto" onChange={(e) => setTeam(side, { short: e.target.value.toUpperCase() })} />
                   </div>
                 </div>
-                <label htmlFor={`players-${side}`}>Players, one on each line{form.upcoming ? ' (optional)' : ''}</label>
-                <textarea id={`players-${side}`} value={team.players} required={!form.upcoming} rows={form.upcoming ? 4 : 11} aria-describedby={`count-${side}`} onChange={(e) => setTeam(side, { players: e.target.value })} />
-                <small id={`count-${side}`}>{namesIn(team.players).length} of 11 players added. {form.upcoming ? 'You can add them later.' : 'At least 2 are needed. No lineup yet? Tick "Upcoming match" above.'}</small>
+                {!form.upcoming && (
+                  <>
+                    <label htmlFor={`players-${side}`}>Players, one on each line</label>
+                    <textarea id={`players-${side}`} value={team.players} required rows={11} aria-describedby={`count-${side}`} onChange={(e) => setTeam(side, { players: e.target.value })} />
+                    <small id={`count-${side}`}>{namesIn(team.players).length} of 11 players added. At least 2 are needed. No lineup yet? Tick "Upcoming match" above.</small>
+                  </>
+                )}
               </fieldset>
             ))}
           </div>

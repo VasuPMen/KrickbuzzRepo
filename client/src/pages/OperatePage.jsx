@@ -105,7 +105,7 @@ function Operate({ id }) {
             {!match.abandoned && <UndoLast last={game.lastBall} disabled={!online || busy} onUndo={() => act('/undo', { seq: game.lastSeq })} />}
           </section>
         )}
-        {early && !lineups && match.status === 'live' && <div className="actions manage"><button type="button" className="button ghost" onClick={() => setChanging(true)}>Change lineups</button></div>}
+        {early && !lineups && <div className="actions manage"><button type="button" className="button ghost" onClick={() => setChanging(true)}>Change lineups</button></div>}
         {match.status === 'upcoming' && <div className="actions manage"><Link className="button ghost" to={`/operate/${id}/edit`}>Edit teams and details</Link></div>}
         {match.status === 'live' && (
           <EndPlay
