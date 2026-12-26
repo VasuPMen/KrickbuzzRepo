@@ -69,7 +69,7 @@ const servers = [];
 async function startInstance() {
   const child = spawn(process.execPath, [fileURLToPath(new URL('../../src/index.js', import.meta.url))], {
     env: {
-      ...process.env, PORT: '0', MONGODB_URI: mongo.uri, JWT_SECRET: 'two-instances', BALL_INTERVAL_MS: '300', LEASE_MS: '1500',
+      ...process.env, PORT: '0', MONGODB_URI: mongo.uri, JWT_SECRET: 'two-instances', TEST_BALL_INTERVAL_MS: '300', LEASE_MS: '1500',
       REDIS_URL: process.env.REDIS_TEST_URL || `redis://127.0.0.1:${redis.address().port}`,
       GROQ_API_KEY: '', GEMINI_API_KEY: '', OPENROUTER_API_KEY: '', LLM_BASE_URL: '',
     },

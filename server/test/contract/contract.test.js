@@ -25,7 +25,7 @@ beforeAll(async () => {
   const { startEmbeddedMongo } = await import('../../src/embeddedMongo.js');
   const mongo = await startEmbeddedMongo();
   Object.assign(process.env, {
-    MONGODB_URI: mongo.uri, REDIS_URL: '', BALL_INTERVAL_MS: '250', JWT_SECRET: 'contract-tests',
+    MONGODB_URI: mongo.uri, REDIS_URL: '', TEST_BALL_INTERVAL_MS: '250', JWT_SECRET: 'contract-tests',
     ADMIN_EMAIL: 'admin@example.com', ADMIN_PASSWORD: 'admin-password',
   });
   const { startServer } = await import('../../src/server.js');

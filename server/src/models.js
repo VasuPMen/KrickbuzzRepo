@@ -39,7 +39,6 @@ export const Match = model('Match', new Schema({
   askRuns: { type: Boolean, default: false }, // ask "Runs in the over?" before every over
   abandoned: { type: Boolean, default: false },
   rev: { type: Number, default: 0 }, // goes up with every undo, so a fan who missed one can tell
-  intervalMs: { type: Number, default: null },
   // First seq of the game in progress, so a client can load just this scorecard.
   gameStartSeq: { type: Number, default: 1 },
   // The single over fans may predict. Moved on *before* that over's first ball is stored.

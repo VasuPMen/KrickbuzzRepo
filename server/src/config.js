@@ -37,7 +37,7 @@ export const config = {
     password: process.env.ADMIN_PASSWORD || null,
   },
   // The contract promises a ball at least every 3 seconds; 2 leaves room for a slow write or a busy CPU.
-  ballIntervalMs: num('BALL_INTERVAL_MS', 2000),
+  ballIntervalMs: num('TEST_BALL_INTERVAL_MS', 2000), // fixed: only the automated tests go faster
   oversPerInnings: num('OVERS_PER_INNINGS', 20),
   // Keep only this many of a match's newest balls (0 keeps all). At least a few whole games stay.
   historyBalls: num('HISTORY_BALLS', 0) > 0 ? Math.max(num('HISTORY_BALLS', 0), 2000) : 0,

@@ -5,8 +5,6 @@ import { Ball, Match } from '../models.js';
 
 const sameOver = (a, b) => (!a && !b) || (a && b && a.game === b.game && a.innings === b.innings && a.over === b.over);
 const DUPLICATE_KEY = 11000;
-/** The brief asks for a ball at least every 3 seconds; stay clear of that so a slow write cannot break it. */
-export const MAX_INTERVAL_MS = 2500;
 
 /**
  * Bowls every running match. Any instance may do it, but only the one holding the match's
@@ -49,7 +47,6 @@ export class Simulator {
     const run = {
       matchId,
       loop: match.loop,
-      intervalMs: Math.min(match.intervalMs || this.config.ballIntervalMs, MAX_INTERVAL_MS),
       open: match.open,
       force: null,
       busy: false,
@@ -85,7 +82,7 @@ export class Simulator {
     try {
       await this.bowl(run);
       // Aim at fixed points in time, so a slow write does not push every later ball back.
-      run.nextAt = Math.max(Date.now(), run.nextAt + run.intervalMs);
+      run.nextAt = Math.max(Date.now(), run.nextAt + this.config.ballIntervalMs);
     } catch (err) {
       if (err.code === DUPLICATE_KEY || err.lostLease) {
         console.warn(`[sim] ${run.matchId}: another instance took over`);
@@ -147,7 +144,7 @@ export class Simulator {
   }
 
   /** Admin commands arrive over the bus, so they work whichever instance took the request. */
-  control({ matchId, action, event, intervalMs }) {
+  control({ matchId, action, event }) {
     const run = this.matches.get(matchId);
     if (!run) {
       if (action === 'start') this.scan().catch((err) => console.error('[sim] start', err.message));
@@ -156,8 +153,6 @@ export class Simulator {
     if (action === 'stop') {
       clearTimeout(run.timer);
       this.release(run).catch((err) => console.error('[sim] stop', err.message));
-    } else if (action === 'speed') {
-      run.intervalMs = intervalMs;
     } else if (action === 'ball') {
       run.force = event || null;
       run.nextAt = Date.now();

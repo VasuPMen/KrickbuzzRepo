@@ -13,7 +13,6 @@ import { leaderboard, myPredictions, placePrediction } from '../services/predict
 import { listQuestions, placeAnswer } from '../services/questions.js';
 import { currentLineUp } from '../services/operator.js';
 import { subscribe, unsubscribe } from '../services/push.js';
-import { MAX_INTERVAL_MS } from '../services/simulator.js';
 
 const publicTeam = ({ id, name, short, players }) => ({ id, name, short, players: players.map((p) => ({ id: p.id, name: p.name })) });
 
@@ -282,18 +281,13 @@ export function matchRoutes({ hub, bus, limiter, llm, transcriber, activity, ope
   // --- admin ---
   router.post('/:id/simulate', requireAuth, requireRole('admin'), async (req, res) => {
     const matchId = req.params.id;
-    const { action = 'start', event = null, intervalMs } = req.body;
+    const { action = 'start', event = null } = req.body;
     if (req.room.match.manual) throw new HttpError(409, 'SCORED_BY_OPERATOR', 'An operator scores this match, so it cannot be simulated.');
     if (action === 'start') {
       await Match.updateOne({ _id: matchId }, { $set: { running: true } });
     } else if (action === 'stop') {
       if (matchId === 'demo') throw new HttpError(409, 'DEMO_ALWAYS_LIVE', 'The demo match is always live.');
       await Match.updateOne({ _id: matchId }, { $set: { running: false } });
-    } else if (action === 'speed') {
-      if (!Number.isInteger(intervalMs) || intervalMs < 500 || intervalMs > MAX_INTERVAL_MS) {
-        throw new HttpError(400, 'BAD_INTERVAL', 'intervalMs must be between 500 and 2500.');
-      }
-      await Match.updateOne({ _id: matchId }, { $set: { intervalMs } });
     } else if (action === 'ball') {
       if (event !== null && !FORCED_EVENTS.includes(event)) {
         throw new HttpError(400, 'BAD_EVENT', `event must be one of ${FORCED_EVENTS.join(', ')}.`);
@@ -301,9 +295,9 @@ export function matchRoutes({ hub, bus, limiter, llm, transcriber, activity, ope
       const { running } = await Match.findById(matchId, { running: 1 }).lean();
       if (!running) throw new HttpError(409, 'NOT_RUNNING', 'Start the match first.');
     } else {
-      throw new HttpError(400, 'BAD_ACTION', 'action must be start, stop, speed or ball.');
+      throw new HttpError(400, 'BAD_ACTION', 'action must be start, stop or ball.');
     }
-    bus.publish({ type: 'control', matchId, action, event, intervalMs });
+    bus.publish({ type: 'control', matchId, action, event });
     const match = present(await Match.findById(matchId).lean(), req.room);
     if (action === 'start' || action === 'stop') bus.publish({ type: 'status', matchId, status: match.status });
     res.json({ ok: true, action, match });

@@ -72,7 +72,7 @@ All bodies are JSON. Errors look like `{ "error": { "code": "OVER_LOCKED", "mess
 | `GET /api/matches/:id/leaderboard` | `?scope=game` for the current match only |
 | `POST /api/matches/:id/chat` `{text}` | Login. 422 if blocked, 429 over the limit |
 | `POST /api/matches/:id/ask` `{question}` | `{ answer, source, facts }` |
-| `POST /api/matches/:id/simulate` | Admin. `{action: "start" \| "stop" \| "speed" \| "ball", event?, intervalMs?}` |
+| `POST /api/matches/:id/simulate` | Admin. `{action: "start" \| "stop" \| "ball", event?}` |
 | `POST /api/matches`, `PUT /api/matches/:id` | Admin. Create a match, or edit it before the toss: `{teams: [{name, short?, players: ["..."]}, ...], venue, oversPerInnings}` |
 | `POST /api/matches/:id/start` | Admin. `{tossWinner, decision: "bat" \| "bowl"}` |
 | `POST /api/matches/:id/lineup` | Admin. `{after, strikerId?, nonStrikerId?, bowlerId?, retired?, changeBowler?}`. Shows fans the players chosen for the next ball before it is bowled |
