@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { previewLineUp } from '@krikbuzz/shared';
 import { AdminOnly } from '../components/AdminOnly.jsx';
 import { Scoreboard } from '../components/Scoreboard.jsx';
@@ -7,10 +7,13 @@ import { Scorecard } from '../components/Scorecard.jsx';
 import { QuestionDesk } from '../components/QuestionDesk.jsx';
 import { ScoringPad, UndoLast } from '../components/ScoringPad.jsx';
 import { Squads } from '../components/Squads.jsx';
+import { Panel, Tabs } from '../components/Tabs.jsx';
 import { api } from '../lib/api.js';
 import { useTitle } from '../lib/hooks.js';
 import { useMatch } from '../lib/useMatch.js';
 import { useQuestions } from '../lib/useQuestions.js';
+
+const SECTIONS = [{ id: 'live', label: 'Scoring' }, { id: 'predict', label: 'Predictions' }, { id: 'card', label: 'Scorecard' }];
 
 export function OperatePage() {
   const { id } = useParams();
@@ -20,6 +23,9 @@ export function OperatePage() {
 /** Everything the operator does to one match: toss, scoring, undo, end, delete. */
 function Operate({ id }) {
   const navigate = useNavigate();
+  // In the address, so a refresh keeps the operator where they were.
+  const [params, setParams] = useSearchParams();
+  const section = SECTIONS.some((s) => s.id === params.get('section')) ? params.get('section') : 'live';
   const [toast, setToast] = useState(null);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(null); // 'end' | 'delete'
@@ -72,20 +78,27 @@ function Operate({ id }) {
 
   return (
     <main id="main" className="page operate">
-      <Scoreboard match={match} game={view} connection={connection} viewers={viewers}>
-        <Link className="board-link" to={`/match/${id}`}>See what fans see</Link>
-      </Scoreboard>
-      {match.status === 'upcoming' && <Toss match={match} disabled={!online || busy} onStart={(body) => act('/start', body)} />}
-      {match.status === 'live' && <ScoringPad match={match} game={game} online={online} notify={notify} />}
-      {match.status === 'completed' && (
-        <section className="pad">
-          <h2>{match.abandoned ? 'Match abandoned, no result' : game.result?.text}</h2>
-          {!match.abandoned && <UndoLast last={game.lastBall} disabled={!online || busy} onUndo={() => act('/undo', { seq: game.lastSeq })} />}
-        </section>
-      )}
-      <QuestionDesk match={match} game={game} questions={asked.questions} online={online} notify={notify} />
-      {view.innings.length ? <Scorecard game={view} /> : <Squads teams={match.teams} />}
+      <Tabs className="sections" label="Match sections" tabs={SECTIONS} active={section} onChange={(s) => { setParams({ section: s }, { replace: true }); window.scrollTo({ top: 0 }); }} />
+      {/* Closed sections stay mounted, so a half-entered wicket or prediction is still there on return. */}
+      <Panel id="live" active={section === 'live'}>
+        <Scoreboard match={match} game={view} connection={connection} viewers={viewers} />
+        {match.status === 'upcoming' && <Toss match={match} disabled={!online || busy} onStart={(body) => act('/start', body)} />}
+        {match.status === 'live' && <ScoringPad match={match} game={game} online={online} notify={notify} />}
+        {match.status === 'completed' && (
+          <section className="pad">
+            <h2>{match.abandoned ? 'Match abandoned, no result' : game.result?.text}</h2>
+            {!match.abandoned && <UndoLast last={game.lastBall} disabled={!online || busy} onUndo={() => act('/undo', { seq: game.lastSeq })} />}
+          </section>
+        )}
+      </Panel>
+      <Panel id="predict" active={section === 'predict'}>
+        <QuestionDesk match={match} game={game} questions={asked.questions} online={online} notify={notify} />
+      </Panel>
+      <Panel id="card" active={section === 'card'}>
+        {view.innings.length ? <Scorecard game={view} /> : <Squads teams={match.teams} />}
+      </Panel>
       <div className="actions manage">
+        <Link className="button ghost" to={`/match/${id}`}>See what fans see</Link>
         {match.status === 'upcoming' && <Link className="button ghost" to={`/operate/${id}/edit`}>Edit teams and details</Link>}
         {match.status === 'live' && <button type="button" className="button ghost" onClick={() => setConfirming('end')}>End without a result</button>}
         <button type="button" className="button ghost" onClick={() => setConfirming('delete')}>Delete match</button>

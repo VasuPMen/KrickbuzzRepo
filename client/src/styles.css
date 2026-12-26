@@ -166,6 +166,8 @@ button:disabled { cursor: not-allowed; }
 .tabs button { position: relative; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 8px 14px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); font-weight: 500; }
 .tabs button[aria-selected='true'] { color: var(--ink); font-weight: 600; border-color: var(--accent); }
 .tabs .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--wicket); }
+.tabs.sections { position: sticky; top: 56px; z-index: 15; margin: -16px -16px 16px; padding: 0 16px; background: var(--surface); }
+.tabs.sections button { flex: 1; justify-content: center; min-height: 52px; padding: 8px 6px; }
 .tabs.bottom { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; gap: 0; margin: 0; padding-bottom: env(safe-area-inset-bottom); background: var(--surface); border: 0; border-top: 1px solid var(--line); }
 .tabs.bottom button { flex: 1; flex-direction: column; justify-content: center; gap: 2px; min-height: 60px; padding: 6px 2px; border: 0; border-top: 3px solid transparent; font-size: .8rem; }
 .tabs.bottom button[aria-selected='true'] { border-color: var(--accent); }
@@ -287,7 +289,6 @@ legend { margin-bottom: 10px; padding: 0; font: 700 1.3rem/1.2 var(--num); }
 .name-row { display: grid; grid-template-columns: 1fr 96px; gap: 10px; margin-bottom: 12px; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .button.danger { background: var(--wicket); color: #fff; }
-.board-link { display: inline-block; margin-top: 10px; padding: 6px 0; color: var(--paint); }
 .pad { display: grid; gap: 14px; margin-bottom: 28px; }
 .pad .banner { margin: 0; }
 .pad > .button { justify-self: start; }
@@ -323,7 +324,7 @@ legend { margin-bottom: 10px; padding: 0; font: 700 1.3rem/1.2 var(--num); }
 .question .buckets { grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); }
 .buckets.words { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
 .buckets.words b { font-family: inherit; font-size: 1.05rem; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
-.desk { display: grid; gap: 14px; margin-bottom: 28px; padding-top: 18px; border-top: 1px solid var(--line); }
+.desk { display: grid; gap: 14px; }
 .desk li { display: grid; gap: 8px; padding: 14px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .desk .actions { align-items: center; }
 .desk .link { min-height: 44px; }
