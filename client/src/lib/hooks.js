@@ -12,6 +12,9 @@ export function useMediaQuery(query) {
   return matches;
 }
 
+/** A size from the 16px design in today's pixels: the stylesheet scales with the screen. */
+export const px = (size) => (size * parseFloat(getComputedStyle(document.documentElement).fontSize)) / 16;
+
 export function useTitle(title) {
   useEffect(() => { document.title = title; }, [title]);
 }

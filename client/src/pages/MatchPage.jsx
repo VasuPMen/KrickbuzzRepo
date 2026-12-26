@@ -13,7 +13,7 @@ import { WicketAlerts } from '../components/WicketAlerts.jsx';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
 import { wearing } from '../lib/kit.js';
-import { useMediaQuery, useTitle } from '../lib/hooks.js';
+import { px, useMediaQuery, useTitle } from '../lib/hooks.js';
 import { useMatch } from '../lib/useMatch.js';
 import { useQuestions } from '../lib/useQuestions.js';
 
@@ -112,12 +112,12 @@ function MatchCentre({ id }) {
     if (opened.current === section) return;
     opened.current = section;
     const panel = document.getElementById(`panel-${section}`);
-    if (panel && (section === 'section-chat' || section === 'section-ask' || panel.getBoundingClientRect().top < 142)) panel.scrollIntoView();
+    if (panel && (section === 'section-chat' || section === 'section-ask' || panel.getBoundingClientRect().top < px(142))) panel.scrollIntoView();
   }, [section]);
   const [boardGone, setBoardGone] = useState(false);
   useEffect(() => {
     if (!boardRef.current) return undefined;
-    const observer = new IntersectionObserver(([e]) => setBoardGone(!e.isIntersecting), { rootMargin: `${wide ? -140 : -60}px 0px 0px` });
+    const observer = new IntersectionObserver(([e]) => setBoardGone(!e.isIntersecting), { rootMargin: `${-px(wide ? 140 : 60)}px 0px 0px` });
     observer.observe(boardRef.current);
     return () => observer.disconnect();
   }, [phase, wide]);
@@ -126,7 +126,7 @@ function MatchCentre({ id }) {
   useEffect(() => {
     const card = wide && document.getElementById('panel-card');
     if (!card) return undefined;
-    const place = () => card.style.setProperty('--keep', `${Math.min(158, window.innerHeight - card.offsetHeight - 16)}px`);
+    const place = () => card.style.setProperty('--keep', `${Math.min(px(158), window.innerHeight - card.offsetHeight - 16)}px`);
     const observer = new ResizeObserver(place);
     observer.observe(card);
     window.addEventListener('resize', place);
