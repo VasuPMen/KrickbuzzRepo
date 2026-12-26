@@ -16,7 +16,7 @@ export async function connectDb() {
     uri = embedded.uri;
   }
   mongoose.set('strictQuery', true);
-  await mongoose.connect(uri, { serverSelectionTimeoutMS: 15000, maxPoolSize: 30 });
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 15000, maxPoolSize: 30, dbName: config.mongoDb });
   // Unique indexes are part of correctness (one ball per seq, one prediction per over), so wait for them.
   await Promise.all([Ball, ChatMessage, InningsSummary, Match, Prediction, PushSubscription, Setting, User].map((m) => m.init()));
   await seed();

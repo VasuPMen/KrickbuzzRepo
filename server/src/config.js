@@ -28,6 +28,8 @@ export const config = {
   production,
   port: num('PORT', 4000),
   mongoUri: process.env.MONGODB_URI || null,
+  // Overrides the database named in the URI, so one Atlas link can serve several environments.
+  mongoDb: process.env.MONGODB_DB || undefined,
   redisUrl: process.env.REDIS_URL || null,
   jwtSecret: jwtSecret(),
   jwtTtl: '7d',
