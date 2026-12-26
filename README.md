@@ -76,7 +76,7 @@ npm run test:load        # 50 fans on a running server, a fifth of them reconnec
 Point them at a deployment with:
 
 ```bash
-BASE_URL=https://your-app npm run test:contract -- contract.test.js
+TARGET_URL=https://your-app npm run test:contract -- contract.test.js
 npm run test:load -- --url https://your-app --clients 50 --seconds 40
 ```
 

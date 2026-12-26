@@ -5,15 +5,16 @@ import { contractClient, until } from './client.js';
 /**
  * The hackathon contract, over real HTTP and WebSocket.
  *   npm run test:contract                                a private server with fast balls
- *   BASE_URL=https://your-app npm run test:contract      the same checks against a live link
+ *   TARGET_URL=https://your-app npm run test:contract      the same checks against a live link
  */
-const LIVE = process.env.BASE_URL?.replace(/\/$/, '');
+const LIVE = process.env.TARGET_URL?.replace(/\/$/, '');
 let api;
 let stop = async () => {};
 let admin = null;
 
 beforeAll(async () => {
   if (LIVE) {
+    console.log(`testing the live link ${LIVE}`);
     api = contractClient(LIVE);
     if (process.env.ADMIN_EMAIL) {
       admin = (await api.post('/api/auth/login', { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD })).body.token;
