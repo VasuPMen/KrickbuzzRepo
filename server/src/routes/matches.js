@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { raw, Router } from 'express';
 import { currentInnings, previewLineUp, scoreOf } from '@krikbuzz/shared';
 import { askMatch } from '../ai/ask.js';
-import { moderate } from '../ai/moderation.js';
+import { locallyAbusive, moderate } from '../ai/moderation.js';
 import { AUDIO_TYPES } from '../ai/transcribe.js';
 import { FORCED_EVENTS } from '../engine/bowlBall.js';
 import { DEMO_MATCH, teamsOf } from '../engine/teams.js';
@@ -198,7 +198,8 @@ export function matchRoutes({ hub, bus, limiter, llm, transcriber, activity, ope
   // --- chat ---
   router.get('/:id/chat', async (req, res) => {
     const docs = await ChatMessage.find({ matchId: req.params.id }).sort({ _id: -1 }).limit(60).lean();
-    res.json({ messages: docs.reverse().map(publicMessage) });
+    // Messages sent before the word list knew a word are still stored, but no longer shown.
+    res.json({ messages: docs.reverse().filter((m) => !locallyAbusive(m.text)).map(publicMessage) });
   });
 
   router.post('/:id/chat', requireAuth, async (req, res) => {

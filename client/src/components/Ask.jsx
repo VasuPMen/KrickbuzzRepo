@@ -88,7 +88,7 @@ export function Ask({ matchId, online }) {
     try {
       const recording = await recordQuestion(async (audio) => {
         setListening(false);
-        if (!audio) { setVoiceError(SILENT); return; }
+        if (!audio) { setVoiceError('No sound is coming from the microphone. Check that it is not muted, then try again.'); return; }
         setBusy(true);
         try {
           const { text: heard } = await api(`/matches/${matchId}/voice`, { method: 'POST', body: audio });

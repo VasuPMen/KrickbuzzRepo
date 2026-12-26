@@ -91,8 +91,11 @@ function Operate({ id }) {
   );
 
   return (
-    <main id="main" className="page operate">
+    <main id="main">
+      <div className="bar">
       <Tabs className="sections" label="Match sections" tabs={SECTIONS} active={section} onChange={(s) => { setParams({ section: s }, { replace: true }); window.scrollTo({ top: 0 }); }} />
+      </div>
+      <div className="page operate">
       {/* Closed sections stay mounted, so a half-entered wicket or prediction is still there on return. */}
       <Panel id="live" active={section === 'live'}>
         <Scoreboard match={match} game={view} connection={connection} viewers={viewers} />
@@ -126,6 +129,7 @@ function Operate({ id }) {
       </Panel>
       <div className="toast-area" role="status" aria-live="polite">
         {toast && <p key={toast.at} className={`toast ${toast.tone}`}>{toast.text}</p>}
+      </div>
       </div>
     </main>
   );

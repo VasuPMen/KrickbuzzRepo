@@ -104,21 +104,32 @@ function MatchCentre({ id }) {
 
   // Once the board scrolls away, keep the score in view.
   const boardRef = useRef(null);
-  const colsRef = useRef(null);
   // Chat needs the height, so bring it fully into view. Others only go back up from far down a long feed.
   const opened = useRef(section);
   useLayoutEffect(() => {
     if (opened.current === section) return;
     opened.current = section;
-    if (section === 'section-talk' || colsRef.current.getBoundingClientRect().top < 0) colsRef.current.scrollIntoView();
+    const panel = document.getElementById(`panel-${section}`);
+    if (panel && (section === 'section-talk' || panel.getBoundingClientRect().top < 142)) panel.scrollIntoView();
   }, [section]);
   const [boardGone, setBoardGone] = useState(false);
   useEffect(() => {
     if (!boardRef.current) return undefined;
-    const observer = new IntersectionObserver(([e]) => setBoardGone(!e.isIntersecting), { rootMargin: '-60px 0px 0px' });
+    const observer = new IntersectionObserver(([e]) => setBoardGone(!e.isIntersecting), { rootMargin: `${wide ? -140 : -60}px 0px 0px` });
     observer.observe(boardRef.current);
     return () => observer.disconnect();
-  }, [phase]);
+  }, [phase, wide]);
+
+  // The scorecard stays beside a long feed. One taller than the screen scrolls until its last line shows.
+  useEffect(() => {
+    const card = wide && document.getElementById('panel-card');
+    if (!card) return undefined;
+    const place = () => card.style.setProperty('--keep', `${Math.min(158, window.innerHeight - card.offsetHeight - 16)}px`);
+    const observer = new ResizeObserver(place);
+    observer.observe(card);
+    window.addEventListener('resize', place);
+    return () => { observer.disconnect(); window.removeEventListener('resize', place); };
+  }, [phase, wide]);
 
   if (phase === 'error') {
     const missing = error.status === 404;
@@ -153,12 +164,18 @@ function MatchCentre({ id }) {
 
   return (
     <main id="main" className="match">
-      <div className={`mini-score ${boardGone && shortScore ? 'show' : ''}`} aria-hidden="true">{shortScore}</div>
+      {!wide && <div className={`mini-score ${boardGone && shortScore ? 'show' : ''}`} aria-hidden="true">{shortScore}</div>}
       <Announcer balls={balls} />
       <Scoreboard ref={boardRef} bleed match={match} game={view} connection={connection} viewers={viewers} compact={!wide && tab !== 'live'}>
         <WicketAlerts matchId={id} notify={notify} />
       </Scoreboard>
-      <div className="cols" ref={colsRef}>
+      {wide && (
+        <div className="bar">
+          <span className={`bar-score ${boardGone && shortScore ? 'show' : ''}`} aria-hidden="true">{shortScore}</span>
+          <Tabs className="sections" label="Match" tabs={withBadge(SECTIONS, 'section-talk')} active={section} onChange={setSection} />
+        </div>
+      )}
+      <div className="cols">
         {loadBefore && (
           <p className="banner" role="status">
             {connection === 'offline' ? "You're offline. This is the last score we have; every ball you miss will be filled in." : 'Connecting to the live feed.'}
@@ -166,7 +183,6 @@ function MatchCentre({ id }) {
         )}
         {!match.manual && <p className="banner">This is a simulated demo match with made-up teams.</p>}
         {user?.role === 'admin' && !match.manual && <AdminPanel matchId={id} status={match.status} onChanged={setStatusOverride} notify={notify} />}
-        {wide && <Tabs className="sections" label="Match" tabs={withBadge(SECTIONS, 'section-talk')} active={section} onChange={setSection} />}
         <div className="pair pair-live" {...group('section-live')}>
           <Panel id="live" {...pane('live', 'Live')}><Feed balls={balls} game={game} summaries={summaries} status={match.status} /></Panel>
           <Panel id="card" {...pane('card', 'Scorecard')}><Scorecard game={view} /></Panel>

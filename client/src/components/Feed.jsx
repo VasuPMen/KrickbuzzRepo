@@ -3,7 +3,7 @@ import { ballLabel } from '@krikbuzz/shared';
 import { Squads } from './Squads.jsx';
 import { BallMark } from './BallMark.jsx';
 
-const PAGE = 60;
+const OVERS = 3; // shown at first, and added by each press of Show more
 
 const BallRow = memo(function BallRow({ ball }) {
   return (
@@ -32,18 +32,22 @@ function SummaryCard({ summary, team }) {
 }
 
 export function Feed({ balls, game, summaries, status }) {
-  const [shown, setShown] = useState(PAGE);
+  const [shown, setShown] = useState(OVERS);
   const overs = useMemo(() => {
     const groups = [];
-    for (let i = balls.length - 1; i >= Math.max(0, balls.length - shown); i -= 1) {
+    for (let i = balls.length - 1; i >= 0; i -= 1) {
       const ball = balls[i];
       const key = `${ball.innings}.${ball.over}`;
-      if (groups[groups.length - 1]?.key !== key) groups.push({ key, last: ball, balls: [] });
+      if (groups[groups.length - 1]?.key !== key) {
+        if (groups.length === shown) break;
+        groups.push({ key, last: ball, balls: [] });
+      }
       groups[groups.length - 1].balls.push(ball);
     }
     return groups;
   }, [balls, shown]);
   const name = (id) => game.teams.find((t) => t.id === id)?.name;
+  const more = balls[0] !== overs.at(-1)?.balls.at(-1);
   const previous = summaries.find((s) => s.game === game.game - 1 && s.innings === 2);
 
   if (!balls.length) {
@@ -76,8 +80,8 @@ export function Feed({ balls, game, summaries, status }) {
           </section>
         );
       })}
-      {balls.length > shown
-        ? <button type="button" className="button ghost wide" onClick={() => setShown((n) => n + PAGE)}>Show earlier balls</button>
+      {more
+        ? <button type="button" className="button ghost wide" onClick={() => setShown((n) => n + OVERS)}>Show more</button>
         : previous && <SummaryCard summary={previous} team={`Last match: ${name(previous.battingTeam)}`} />}
     </div>
   );
