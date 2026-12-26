@@ -4,7 +4,7 @@ import { askMatch, matchQuestion, REFUSAL } from '../../src/ai/ask.js';
 import { ballFacts, builtInLine, CommentaryQueue } from '../../src/ai/commentary.js';
 import { battersOf, bowlersOf, buildFacts } from '../../src/ai/facts.js';
 import { findUngrounded, numbersIn } from '../../src/ai/guard.js';
-import { Llm } from '../../src/ai/llm.js';
+import { Llm, providersFromEnv } from '../../src/ai/llm.js';
 import { abusiveName, locallyAbusive, moderate } from '../../src/ai/moderation.js';
 import { summariseInnings } from '../../src/ai/summary.js';
 import { newGame, playMatch } from '../helpers.js';
@@ -108,6 +108,19 @@ describe('commentary', () => {
         expect(line).not.toMatch(/undefined|null|\{/);
         expect(findUngrounded(line, ballFacts(ball))).toBeNull();
       }
+    }
+  });
+
+  it('refuses details nobody told the model, and lines that contradict the ball', async () => {
+    const ball = { ...balls.find((b) => b.runs === 1 && !b.extraType && !b.wicket), moments: [] };
+    const { name } = ball.striker;
+    const passes = async (text) => (await new CommentaryQueue({ llm: { available: true, json: async () => ({ lines: [{ seq: ball.seq, text }] }) } }).ask([ball])).size === 1;
+    for (const text of [
+      `A full toss, and ${name} takes a single.`, `${name} flicks it away for a single.`, `${name} nudges it to mid-off for a single.`,
+      `Dropped short, and ${name} pulls it over long-on.`, `Through the covers from ${name}!`, `A dot ball, and ${name} takes a single.`,
+    ]) expect([text, await passes(text)]).toEqual([text, false]);
+    for (const text of [`${name} works it away for a single.`, `Quick running from ${name}, and they steal a single!`, `${name} keeps the score moving, full of energy.`]) {
+      expect([text, await passes(text)]).toEqual([text, true]);
     }
   });
 
@@ -235,6 +248,12 @@ describe('innings summary', () => {
 });
 
 describe('llm client', () => {
+  it('adds an outside service last, with its thinking turned off', () => {
+    const list = providersFromEnv({ GROQ_API_KEY: 'a', GEMINI_API_KEY: 'b', LLM_BASE_URL: 'https://nv.test/v1/', LLM_API_KEY: 'c', LLM_MODEL: 'nvidia/nemotron-x' });
+    expect(list.at(-1)).toMatchObject({ name: 'custom', url: 'https://nv.test/v1', key: 'c', extra: { chat_template_kwargs: { enable_thinking: false } } });
+    expect(list.find((p) => p.model.includes('qwen')).extra).toEqual({ reasoning_effort: 'none' });
+    expect(list[0].extra).toEqual({ reasoning_effort: 'low' });
+  });
   const ok = (content) => new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 });
   const provider = (name) => ({ name, url: `http://${name}`, key: 'k', model: 'm', extra: {} });
 

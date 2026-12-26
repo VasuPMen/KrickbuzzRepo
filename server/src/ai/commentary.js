@@ -30,7 +30,7 @@ const LINES = {
   dot: ['{bowler} keeps it tight, no run for {striker}.', 'Dot ball. {striker} finds the fielder.', 'Nothing doing there, {striker} defends against {bowler}.', 'Good delivery from {bowler}, {striker} cannot get it away.', 'Solid from {striker}. {bowler} wins that little battle.', '{bowler} asks the question, {striker} is happy to leave it there.'],
   one: ['{striker} works {bowler} away for a single.', 'Just a single as {striker} rotates the strike.', 'Pushed into the gap by {striker} and they take a single.', 'Easy single for {striker}.', '{striker} drops it softly and calls for a quick one.'],
   many: ['{striker} finds the gap off {bowler} and they run {runs}.', 'Good running! {runs} more for {striker}.', 'Well placed by {striker}, and they come back for {runs}.', '{striker} pushes hard between the wickets and gets {runs}.'],
-  four: ['FOUR! {striker} beats the field off {bowler}.', 'FOUR! {striker} finds the rope, {bowler} can only watch.', 'Cracked away by {striker}, that races off for FOUR!', 'Glorious from {striker}! FOUR more.', 'FOUR! Too full from {bowler}, and {striker} puts it away.'],
+  four: ['FOUR! {striker} beats the field off {bowler}.', 'FOUR! {striker} finds the rope, {bowler} can only watch.', 'Cracked away by {striker}, that races off for FOUR!', 'Glorious from {striker}! FOUR more.', 'FOUR! {bowler} gives a chance, and {striker} puts it away.'],
   six: ['SIX! {striker} launches {bowler} into the crowd!', 'SIX! {striker} has got hold of that one!', 'Up, up and away! {striker} goes big off {bowler} for SIX!', 'That is enormous from {striker}! SIX!', 'SIX! {bowler} misses the mark and {striker} makes it count.'],
   wide: ['Wide from {bowler}, the total moves to {total}.', '{bowler} strays and the umpire signals wide.'],
   noball: ['No-ball from {bowler}! A free hit is coming up.', '{bowler} oversteps. No-ball, and a free hit to follow.'],
@@ -55,7 +55,22 @@ const CLAIMS = [
   [/\bpartnership\b/i, ['stand']],
   [/\b(won|victory)\b/i, ['result']],
 ];
+// Things only someone watching could know: the delivery, the shot, and where the ball went.
+const UNSEEN = new RegExp(`\\b(${[
+  'full[- ]toss', 'yorkers?', 'bouncers?', 'half[- ]volley', 'long[- ]hop', 'slower (ball|one)', 'googly', 'doosra', 'leg[- ]?break', 'off[- ]?(break|cutter|spin)',
+  'leg[- ]?(cutter|spin)', 'in[- ]?swing\\w*', 'out[- ]?swing\\w*', '(good|short|full|back of a) length', '(short|full|overpitched) (ball|delivery|one)', 'short[- ]pitched',
+  '(drops?|dropped|drags?|bangs?|digs?) (it |one )?(in )?short', 'pitch(es|ed)? (it |one )?(up|short|full)',
+  'mid[- ]?wicket', 'mid[- ]?o(n|ff)', 'long[- ]?(on|off|leg)', 'fine[- ]leg', 'square[- ]leg', 'third[- ]man', 'cover point', '(extra|deep|short|through|over|past|to) (the )?covers?',
+  '(backward|deep|short|to|past|through) point', '(at|to|past|through|in the) slips?', 'gully', 'silly (point|mid)', 'cow corner', '(off|on|leg)[- ]?side', '(off|leg|middle) stump',
+  '(cover|straight|square|off|on) driv\\w+', '(drives?|drove|driven|driving|pulls?|pulled|pulling|hooks?|hooked|hooking|flicks?|flicked|flicking|glances?|glanced|glancing|sweeps?|swept|sweeping|cuts?|cutting|scoops?|scooped|slog\\w*|reverse[- ]sw\\w+)',
+  'down the ground', 'straight back', 'through the gate', 'outside edge', 'inside edge',
+].join('|')})\\b`, 'i');
+
+/** A line that calls a single a dot ball, or the other way round. */
+const contradicts = (text, { runs }) => (runs > 0 && /\b(dot ball|another dot|no runs?)\b/i.test(text)) || (runs !== 1 && /\bsingles?\b/i.test(text));
+
 function claimsTooMuch(text, moments = []) {
+  if (UNSEEN.test(text)) return true;
   // Two in two is only the chance of a hat-trick.
   if (moments.some((m) => m.kind === 'onhat') && /hat[- ]?trick/i.test(text) && !ON_HAT_TRICK.test(text)) return true;
   return CLAIMS.some(([words, kinds]) => words.test(text) && !moments.some((m) => kinds.includes(m.kind)));
@@ -106,8 +121,10 @@ Rules:
 - The batter hits the ball and scores the runs. The bowler only bowls it, and takes the wicket unless it is a run out. Never say the bowler hit a FOUR or SIX.
 - A FOUR runs away to the rope along the ground; only a SIX goes over it. Do not say who is on strike next.
 - Never use he, she, his or her for a player: use the name.
-- Use only what the ball data says. Do not mention any other number, player, fielding position, part of the ground, record, crowd size, speed or shot distance.
+- Use only what the ball data says. Do not mention any other number, player, record, crowd size, speed or shot distance.
+- You cannot see the ball. Never say what kind of delivery it was (full toss, yorker, short, full), which shot was played (drive, pull, flick, sweep) or where it went (mid-wicket, long-on, cover, off side).
 - Write numbers exactly as given, as digits.
+- A ball with 0 runs is a dot ball; one with 1 run is a single. Never call one the other.
 - Do not repeat the ball number or "seq".
 - Vary the wording between balls.
 Reply with JSON only: {"lines":[{"seq":<seq>,"text":"<line>"}]}`;
@@ -183,12 +200,12 @@ export class CommentaryQueue {
       user: balls.map(ballFacts).join('\n'),
       maxTokens: 60 + balls.length * 90,
       thinkTokens: 240,
-      ...(this.live ? { live: true, timeoutMs: 5000, attemptMs: 2500 } : { background: true, timeoutMs: 8000 }),
+      ...(this.live ? { live: true, timeoutMs: 5000, attemptMs: 2500 } : { background: true, timeoutMs: 12_000 }),
     });
     for (const line of Array.isArray(reply?.lines) ? reply.lines : []) {
       const ball = balls.find((b) => b.seq === Number(line?.seq));
       const text = cleanLine(line?.text, 300);
-      if (!ball || !text || guessesGender(text) || claimsTooMuch(text, ball.moments)) continue;
+      if (!ball || !text || guessesGender(text) || claimsTooMuch(text, ball.moments) || contradicts(text, ball)) continue;
       if (!findUngrounded(text, ballFacts(ball), names)) good.set(ball.seq, withMoments(text, ball));
     }
     return good;

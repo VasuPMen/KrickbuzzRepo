@@ -10,14 +10,18 @@
  * it may use every fast model except the first, which stays free for fans' own requests.
  * An innings summary is background work too, but an operator's match has only two: those may use any model.
  */
-const env = process.env;
+/** Models that would spend their time and output tokens on thinking, and how each is told not to. */
+function withoutThinking(model) {
+  if (/qwen/.test(model)) return { reasoning_effort: 'none' };
+  if (/nemotron/.test(model)) return { chat_template_kwargs: { enable_thinking: false } };
+  return {};
+}
 
-function providersFromEnv() {
+export function providersFromEnv(env = process.env) {
   // A *_MODEL setting may list several models, separated by commas: each has its own limits.
   const entries = (name, key, url, models, extra = {}) => (key
     ? models.split(',').map((m) => m.trim()).filter(Boolean).map((model) => ({
-      // Qwen would spend its small allowance of output tokens on thinking, and it can be told not to.
-      name, url, key, model, extra: /qwen/.test(model) ? { ...extra, reasoning_effort: 'none' } : extra,
+      name, url, key, model, extra: { ...extra, ...withoutThinking(model) },
     }))
     : []);
   return [
@@ -27,7 +31,7 @@ function providersFromEnv() {
       env.GEMINI_MODEL || 'gemini-3.5-flash-lite,gemini-3.1-flash-lite', { reasoning_effort: 'low' }),
     ...entries('openrouter', env.OPENROUTER_API_KEY, 'https://openrouter.ai/api/v1',
       env.OPENROUTER_MODEL || 'openai/gpt-oss-20b'),
-    // Anything else that speaks the same protocol: Ollama, LM Studio, vLLM, a gateway...
+    // Anything else that speaks the same protocol: NVIDIA, Ollama, LM Studio, vLLM, a gateway...
     ...entries('custom', env.LLM_BASE_URL && (env.LLM_API_KEY || 'none'), (env.LLM_BASE_URL || '').replace(/\/$/, ''),
       env.LLM_MODEL || 'default'),
   ];
