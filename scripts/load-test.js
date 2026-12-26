@@ -108,7 +108,8 @@ const [min, max] = [Math.max(...steady.map((c) => c.seqs[0])), Math.min(...stead
 const missing = clients.reduce((n, c) => {
   const have = new Set(c.seqs);
   let gone = 0;
-  for (let s = min; s <= Math.min(max, c.seqs.at(-1)); s += 1) if (!have.has(s)) gone += 1;
+  // Balls bowled before a slower fan had joined were never owed to them.
+  for (let s = Math.max(min, c.seqs[0]); s <= Math.min(max, c.seqs.at(-1)); s += 1) if (!have.has(s)) gone += 1;
   return n + gone;
 }, 0);
 const replayed = droppers.map((c) => c.replayed || 0);
