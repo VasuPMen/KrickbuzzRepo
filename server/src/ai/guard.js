@@ -36,10 +36,9 @@ export function findUngrounded(text, facts) {
   const factWords = wordsOf(facts);
   for (const w of wordsOf(text)) if (NAME_PARTS.has(w) && !factWords.has(w)) return `name ${w}`;
 
-  // A capitalised pair such as "Some Player" that the facts never mention is an invented person.
-  for (const pair of text.match(/\b[A-Z][a-z]+ [A-Z][a-z]+\b/g) || []) {
-    const [a, b] = pair.toLowerCase().split(' ');
-    if (!factWords.has(a) && !factWords.has(b)) return `name ${pair}`;
+  // A capitalised word in mid-sentence is a name. If the facts never mention it, it is invented.
+  for (const w of text.match(/(?<=[A-Za-z0-9,;:] )[A-Z][a-z]+/g) || []) {
+    if (!factWords.has(w.toLowerCase())) return `name ${w}`;
   }
   return null;
 }
