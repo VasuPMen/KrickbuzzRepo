@@ -20,7 +20,8 @@ const TABS = [{ id: 'live', label: 'Live' }, { id: 'card', label: 'Scorecard' },
 const SECTIONS = [
   { id: 'section-live', icon: 'live', label: 'Live & Scorecard' },
   { id: 'section-predict', icon: 'predict', label: 'Predict' },
-  { id: 'section-talk', icon: 'chat', label: 'Chat & Ask' },
+  { id: 'section-chat', icon: 'chat', label: 'Chat' },
+  { id: 'section-ask', icon: 'ask', label: 'Ask' },
 ];
 
 export function MatchPage() {
@@ -32,7 +33,7 @@ function MatchCentre({ id }) {
   const { user } = useAuth();
   const wide = useMediaQuery('(min-width: 900px)'); // three sections instead of five tabs
   const [tab, setTab] = useState('live'); // phone: one of five
-  const [section, setSection] = useState('section-live'); // wider screens: one of three
+  const [section, setSection] = useState('section-live'); // wider screens: one of four
   const [messages, setMessages] = useState([]);
   const [unread, setUnread] = useState(false);
   const [summaries, setSummaries] = useState([]);
@@ -50,7 +51,7 @@ function MatchCentre({ id }) {
   }, [toast]);
 
   const asked = useQuestions(id, resync);
-  const chatOpen = wide ? section === 'section-talk' : tab === 'chat';
+  const chatOpen = wide ? section === 'section-chat' : tab === 'chat';
   const live = useMatch(id, {
     chat: ({ message }) => {
       setMessages((m) => mergeMessages(m, [message]));
@@ -104,13 +105,13 @@ function MatchCentre({ id }) {
 
   // Once the board scrolls away, keep the score in view.
   const boardRef = useRef(null);
-  // Chat needs the height, so bring it fully into view. Others only go back up from far down a long feed.
+  // Chat and Ask need the height, so bring them fully into view. Others only go back up from far down a long feed.
   const opened = useRef(section);
   useLayoutEffect(() => {
     if (opened.current === section) return;
     opened.current = section;
     const panel = document.getElementById(`panel-${section}`);
-    if (panel && (section === 'section-talk' || panel.getBoundingClientRect().top < 142)) panel.scrollIntoView();
+    if (panel && (section === 'section-chat' || section === 'section-ask' || panel.getBoundingClientRect().top < 142)) panel.scrollIntoView();
   }, [section]);
   const [boardGone, setBoardGone] = useState(false);
   useEffect(() => {
@@ -156,7 +157,7 @@ function MatchCentre({ id }) {
   if (user?.role === 'admin' && match.manual) return <Navigate to={`/operate/${id}`} replace />;
 
   const online = connection === 'live';
-  // Phone: every panel has its own tab. Wider screens: one tab opens a section with its panels side by side.
+  // Phone: every panel has its own tab. Wider screens: one tab opens a section, some with two panels side by side.
   const pane = (panel, label) => (wide ? { label } : { active: panel === tab });
   const group = (name) => (wide ? { role: 'tabpanel', id: `panel-${name}`, 'aria-labelledby': `tab-${name}`, hidden: section !== name } : {});
   const withBadge = (tabs, on) => tabs.map((t) => (t.id === on && unread ? { ...t, badge: 'New messages' } : t));
@@ -172,7 +173,7 @@ function MatchCentre({ id }) {
       {wide && (
         <div className="bar">
           <span className={`bar-score ${boardGone && shortScore ? 'show' : ''}`} aria-hidden="true">{shortScore}</span>
-          <Tabs className="sections" label="Match" tabs={withBadge(SECTIONS, 'section-talk')} active={section} onChange={setSection} />
+          <Tabs className="sections" label="Match" tabs={withBadge(SECTIONS, 'section-chat')} active={section} onChange={setSection} />
         </div>
       )}
       <div className="cols">
@@ -193,10 +194,12 @@ function MatchCentre({ id }) {
             <Leaderboard matchId={id} live={board} resync={resync} game={game.game} loop={match.loop} />
           </Panel>
         </div>
-        <div className="pair pair-talk" {...group('section-talk')}>
+        <div className="talk" {...group('section-chat')}>
           <Panel id="chat" {...pane('chat', 'Chat')}>
             <Chat matchId={id} messages={messages} setMessages={setMessages} resync={resync} active={chatOpen} online={online} />
           </Panel>
+        </div>
+        <div className="talk" {...group('section-ask')}>
           <Panel id="ask" {...pane('ask', 'Ask')}><Ask matchId={id} online={online} /></Panel>
         </div>
       </div>
