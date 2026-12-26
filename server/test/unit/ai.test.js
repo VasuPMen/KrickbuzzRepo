@@ -124,6 +124,19 @@ describe('commentary', () => {
     }
   });
 
+  it('refuses a wrong reading of the match, and allows it when the ball data agrees', async () => {
+    const base = { ...balls.find((b) => b.runs === 1 && !b.extraType && !b.wicket), moments: [], label: '4.3' };
+    const { name } = base.striker;
+    const passes = async (text, ball = base) => (await new CommentaryQueue({ llm: { available: true, json: async () => ({ lines: [{ seq: ball.seq, text }] }) } }).ask([ball])).size === 1;
+    for (const text of [
+      `${name} is off the mark with a single.`, `A single for ${name} at the break.`, `${name} takes a single to start the over.`,
+      `A single for ${name} to end the over.`, `${name} leaves it alone, then takes a single.`, `The bowler lands it short, and ${name} takes a single.`,
+      `A single, a massive finish to the innings for ${name}.`, `A single as ${name}, the new batter, settles in.`, `The bowler oversteps, and ${name} takes a single.`,
+    ]) expect([text, await passes(text)]).toEqual([text, false]);
+    expect(await passes(`${name} takes a single to start the over.`, { ...base, label: '4.1' })).toBe(true);
+    expect(await passes(`A single for ${name} to end the over.`, { ...base, moments: [{ kind: 'over', text: 'End of the over: a quiet one.' }] })).toBe(true);
+  });
+
   it('keeps good AI lines and replaces invented ones', async () => {
     const [a, b] = balls.map((x) => ({ ...x, matchId: 'm' }));
     const saved = [];

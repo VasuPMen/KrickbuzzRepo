@@ -63,11 +63,23 @@ const UNSEEN = new RegExp(`\\b(${[
   'mid[- ]?wicket', 'mid[- ]?o(n|ff)', 'long[- ]?(on|off|leg)', 'fine[- ]leg', 'square[- ]leg', 'third[- ]man', 'cover point', '(extra|deep|short|through|over|past|to) (the )?covers?',
   '(backward|deep|short|to|past|through) point', '(at|to|past|through|in the) slips?', 'gully', 'silly (point|mid)', 'cow corner', '(off|on|leg)[- ]?side', '(off|leg|middle) stump',
   '(cover|straight|square|off|on) driv\\w+', '(drives?|drove|driven|driving|pulls?|pulled|pulling|hooks?|hooked|hooking|flicks?|flicked|flicking|glances?|glanced|glancing|sweeps?|swept|sweeping|cuts?|cutting|scoops?|scooped|slog\\w*|reverse[- ]sw\\w+)',
-  'down the ground', 'straight back', 'through the gate', 'outside edge', 'inside edge',
+  '(lands?|landed|landing|bowls?|bowled|pitche[sd]) (it |one |that )?(too )?(short|full|wide of)', '(leaves?|left|leaving) (it|that|this|the ball|one)( well)? ?(alone|go)?', 'shoulders? arms',
+  '(plays?|played) and miss\\w*', 'near the pitch', 'down the ground', 'straight back', 'through the gate', 'outside edge', 'inside edge',
 ].join('|')})\\b`, 'i');
 
-/** A line that calls a single a dot ball, or the other way round. */
-const contradicts = (text, { runs }) => (runs > 0 && /\b(dot ball|another dot|no runs?)\b/i.test(text)) || (runs !== 1 && /\bsingles?\b/i.test(text));
+/** A line that calls a single a dot ball, or a wide a no-ball, or the other way round. */
+const contradicts = (text, { runs, extraType }) => (extraType !== 'noball' && /\b(overstep\w*|no[- ]ball)\b/i.test(text)) || (runs > 0 && /\b(dot ball|another dot|no runs?)\b/i.test(text)) || (runs !== 1 && /\bsingles?\b/i.test(text));
+
+// The state of the match, which a line may only mention when the ball data says the same.
+const STATE = /\b(off the mark|open(s|ed|ing)? (his |her |their |the )?account|(at|before|into|after) the (break|interval)|(end|close|finish|start) (of|to) the innings|(final|last) (ball|over|delivery)|new (batter|batsman|man)|settl(es?|ed|ing) in)\b/gi;
+const OVER_STARTS = /\b((starts?|begins?|opens?|to start|to begin|to open) (the|a new|this|his|her|their) over|first ball of the over)\b/i;
+const OVER_ENDS = /\b((ends?|ending|closes?|closing|finish(es|ing)?|completes?|completing|to end|to close) (the|this|that|his|her|their) over|(end|close) of the over)\b/i;
+function misreadsMatch(text, ball) {
+  const facts = ballFacts(ball).toLowerCase();
+  return [...text.matchAll(STATE)].some(([phrase]) => !facts.includes(phrase.toLowerCase()))
+    || (OVER_STARTS.test(text) && !/\.1$/.test(ball.label))
+    || (OVER_ENDS.test(text) && !facts.includes('end of the over'));
+}
 
 function claimsTooMuch(text, moments = []) {
   if (UNSEEN.test(text)) return true;
@@ -125,6 +137,7 @@ Rules:
 - You cannot see the ball. Never say what kind of delivery it was (full toss, yorker, short, full), which shot was played (drive, pull, flick, sweep) or where it went (mid-wicket, long-on, cover, off side).
 - Write numbers exactly as given, as digits.
 - A ball with 0 runs is a dot ball; one with 1 run is a single. Never call one the other.
+- Say a batter is off the mark, or that an over, innings or break has come, only if the ball data says exactly that.
 - Do not repeat the ball number or "seq".
 - Vary the wording between balls.
 Reply with JSON only: {"lines":[{"seq":<seq>,"text":"<line>"}]}`;
@@ -205,7 +218,7 @@ export class CommentaryQueue {
     for (const line of Array.isArray(reply?.lines) ? reply.lines : []) {
       const ball = balls.find((b) => b.seq === Number(line?.seq));
       const text = cleanLine(line?.text, 300);
-      if (!ball || !text || guessesGender(text) || claimsTooMuch(text, ball.moments) || contradicts(text, ball)) continue;
+      if (!ball || !text || guessesGender(text) || claimsTooMuch(text, ball.moments) || contradicts(text, ball) || misreadsMatch(text, ball)) continue;
       if (!findUngrounded(text, ballFacts(ball), names)) good.set(ball.seq, withMoments(text, ball));
     }
     return good;
