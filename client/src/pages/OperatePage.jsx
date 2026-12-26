@@ -4,6 +4,7 @@ import { previewLineUp } from '@krikbuzz/shared';
 import { AdminOnly } from '../components/AdminOnly.jsx';
 import { Scoreboard } from '../components/Scoreboard.jsx';
 import { QuestionDesk } from '../components/QuestionDesk.jsx';
+import { Leaderboard } from '../components/Predict.jsx';
 import { ScoringPad, UndoLast } from '../components/ScoringPad.jsx';
 import { Panel, Tabs } from '../components/Tabs.jsx';
 import { api } from '../lib/api.js';
@@ -28,10 +29,15 @@ function Operate({ id }) {
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(null); // 'end' | 'delete'
   const [resync, setResync] = useState(0);
+  const [board, setBoard] = useState(null);
   const asked = useQuestions(id, resync);
   const again = () => setResync((n) => n + 1);
   const { phase, error, match, game, connection, viewers, retry } = useMatch(id, {
-    question: ({ question }) => asked.upsert(question),
+    question: ({ question, leaderboard }) => {
+      asked.upsert(question);
+      if (leaderboard) setBoard(leaderboard);
+    },
+    over_scored: ({ leaderboard }) => { if (leaderboard) setBoard(leaderboard); },
     question_removed: (event) => asked.remove(event.id),
     undo: again,
     resync: again,
@@ -110,6 +116,7 @@ function Operate({ id }) {
       </Panel>
       <Panel id="predict" active={section === 'predict'}>
         <QuestionDesk match={match} game={game} questions={asked.questions} online={online} notify={notify} />
+        <Leaderboard matchId={id} live={board} resync={resync} empty="Nobody has scored yet. Fans appear here once a prediction is finished." />
       </Panel>
       <div className="toast-area" role="status" aria-live="polite">
         {toast && <p key={toast.at} className={`toast ${toast.tone}`}>{toast.text}</p>}

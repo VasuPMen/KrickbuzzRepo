@@ -136,7 +136,7 @@ export function Predict({ matchId, match, game, settled, resync, notify, online,
   );
 }
 
-export function Leaderboard({ matchId, live, resync, game, loop }) {
+export function Leaderboard({ matchId, live, resync, game, loop, empty = 'Nobody has scored yet. Get a prediction right to go on the board.' }) {
   const { user } = useAuth();
   const [scope, setScope] = useState('all');
   const [rows, setRows] = useState(null);
@@ -168,7 +168,7 @@ export function Leaderboard({ matchId, live, resync, game, loop }) {
       </div>
       {!rows && !failed && <div className="skeleton lines" aria-label="Loading leaderboard" role="status" />}
       {failed && !rows && <p className="error">The leaderboard did not load. <button type="button" className="link" onClick={load}>Try again</button></p>}
-      {rows?.length === 0 && <p className="muted">Nobody has scored yet. Get a prediction right to go on the board.</p>}
+      {rows?.length === 0 && <p className="muted">{empty}</p>}
       {rows?.length > 0 && (
         <ol>
           {rows.map((r) => (

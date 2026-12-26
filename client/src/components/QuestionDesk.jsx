@@ -46,62 +46,64 @@ export function QuestionDesk({ match, game, questions, online, notify }) {
   };
   const disabled = busy || !online;
   const active = (questions || []).filter((q) => q.status === 'open');
-  const settled = (questions || []).filter((q) => q.status === 'settled').slice(0, 5);
+  const past = (questions || []).filter((q) => q.status !== 'open');
 
   return (
-    <section className="desk" aria-labelledby="desk-title">
-      <div className="row">
-        <h2 id="desk-title">Predictions for fans</h2>
-        {canAsk && !adding && <button type="button" className="button" disabled={disabled} onClick={() => setAdding(true)}>Add prediction</button>}
-      </div>
-      {adding && canAsk && (
-        <AddQuestion
-          overs={overs}
-          disabled={disabled}
-          onCancel={() => setAdding(false)}
-          onAdd={async (body) => { if (await call('questions', { body }, 'Fans can answer it now.')) setAdding(false); }}
-        />
-      )}
-      {match.status !== 'completed' && (
-        <label className="check">
-          <input type="checkbox" checked={match.askRuns} disabled={disabled} onChange={(e) => call('ask-runs', { body: { on: e.target.checked } })} />
-          Also ask “Runs in the over?” before every over
-        </label>
-      )}
-      {questions && !active.length && !adding && <p className="muted">No predictions are waiting. Add one and fans see it straight away.</p>}
-      <ul>
-        {active.map((q) => (
-          <li key={q.id}>
-            <p><b>{q.text}</b> <span className="muted">{q.over === null ? '' : `${q.innings === 1 ? '1st' : '2nd'} innings. `}{q.points} points. {isTaking(q, match, game) ? 'Taking answers' : 'Closed to fans'}</span></p>
-            {q.subject === 'custom' ? (
-              <div className="actions" role="group" aria-label={`Right answer to ${q.text}`}>
-                <span className="muted">Right answer:</span>
-                {q.options.map((text, i) => (
-                  <button key={text} type="button" className="button ghost" disabled={disabled} onClick={() => call(`questions/${q.id}/settle`, { body: { option: i } }, `Points given for “${text}”.`)}>{text}</button>
-                ))}
+    <>
+      <section className="desk" aria-labelledby="desk-title">
+        <div className="row">
+          <h2 id="desk-title">Predictions for fans</h2>
+          {canAsk && !adding && <button type="button" className="button" disabled={disabled} onClick={() => setAdding(true)}>Add prediction</button>}
+        </div>
+        {adding && canAsk && (
+          <AddQuestion
+            overs={overs}
+            disabled={disabled}
+            onCancel={() => setAdding(false)}
+            onAdd={async (body) => { if (await call('questions', { body }, 'Fans can answer it now.')) setAdding(false); }}
+          />
+        )}
+        {questions && !active.length && !adding && <p className="muted">No predictions are waiting. Add one and fans see it straight away.</p>}
+        <ul>
+          {active.map((q) => (
+            <li key={q.id}>
+              <p><b>{q.text}</b> <span className="muted">{q.over === null ? '' : `${q.innings === 1 ? '1st' : '2nd'} innings. `}{q.points} points. {isTaking(q, match, game) ? 'Taking answers' : 'Closed to fans'}</span></p>
+              {q.subject === 'custom' ? (
+                <div className="actions" role="group" aria-label={`Right answer to ${q.text}`}>
+                  <span className="muted">Right answer:</span>
+                  {q.options.map((text, i) => (
+                    <button key={text} type="button" className="button ghost" disabled={disabled} onClick={() => call(`questions/${q.id}/settle`, { body: { option: i } }, `Points given for “${text}”.`)}>{text}</button>
+                  ))}
+                </div>
+              ) : <p className="muted">Answers: {q.options.join(', ')}. Scored from your balls when the over ends.</p>}
+              <div className="actions">
+                {q.subject === 'custom' && isTaking(q, match, game) && <button type="button" className="link" disabled={disabled} onClick={() => call(`questions/${q.id}/close`, {})}>Stop taking answers</button>}
+                <button type="button" className="link" disabled={disabled} onClick={() => call(`questions/${q.id}`, { method: 'DELETE' }, 'Prediction removed.')}>Remove</button>
               </div>
-            ) : <p className="muted">Answers: {q.options.join(', ')}. Scored from your balls when the over ends.</p>}
-            <div className="actions">
-              {q.subject === 'custom' && isTaking(q, match, game) && <button type="button" className="link" disabled={disabled} onClick={() => call(`questions/${q.id}/close`, {})}>Stop taking answers</button>}
-              <button type="button" className="link" disabled={disabled} onClick={() => call(`questions/${q.id}`, { method: 'DELETE' }, 'Prediction removed.')}>Remove</button>
-            </div>
-          </li>
-        ))}
-        {settled.map((q) => (
-          <li key={q.id}>
-            <p><b>{q.text}</b> <span className="muted">{q.answer === null ? `None of the answers was right (${q.result})` : `Answer: ${q.options[q.answer]}`}</span></p>
-            {q.subject === 'custom' && (
-              <div className="actions" role="group" aria-label={`Change the answer to ${q.text}`}>
-                <span className="muted">Change to:</span>
-                {q.options.map((text, i) => i !== q.answer && (
-                  <button key={text} type="button" className="link" disabled={disabled} onClick={() => call(`questions/${q.id}/settle`, { body: { option: i } }, `Points now go to “${text}”.`)}>{text}</button>
-                ))}
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
-    </section>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section className="desk" aria-labelledby="history-title">
+        <h2 id="history-title">History</h2>
+        {questions && !past.length && <p className="muted">Finished predictions appear here with their answers.</p>}
+        <ul>
+          {past.map((q) => (
+            <li key={q.id}>
+              <p><b>{q.text}</b> <span className="muted">{q.over === null ? '' : `${q.innings === 1 ? '1st' : '2nd'} innings. `}{q.status === 'void' ? 'Cancelled, no points' : q.answer === null ? `None of the answers was right (${q.result})` : `Answer: ${q.options[q.answer]}`}</span></p>
+              {q.subject === 'custom' && q.status === 'settled' && (
+                <div className="actions" role="group" aria-label={`Change the answer to ${q.text}`}>
+                  <span className="muted">Change to:</span>
+                  {q.options.map((text, i) => i !== q.answer && (
+                    <button key={text} type="button" className="link" disabled={disabled} onClick={() => call(`questions/${q.id}/settle`, { body: { option: i } }, `Points now go to “${text}”.`)}>{text}</button>
+                  ))}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+    </>
   );
 }
 
