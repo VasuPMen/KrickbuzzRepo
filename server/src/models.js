@@ -23,12 +23,19 @@ export const Match = model('Match', new Schema({
   oversPerInnings: { type: Number, default: 20 },
   loop: { type: Boolean, default: false },
   running: { type: Boolean, default: false },
+  // --- scored by an operator instead of the simulator ---
+  manual: { type: Boolean, default: false },
+  squads: { type: Mixed, default: null }, // [{ id, name, short, players: [{ id, name }] }]
+  toss: { type: Mixed, default: null }, // { winner, decision }
+  battingFirst: { type: String, default: null },
+  abandoned: { type: Boolean, default: false },
+  rev: { type: Number, default: 0 }, // goes up with every undo, so a fan who missed one can tell
   intervalMs: { type: Number, default: null },
   // First seq of the game in progress, so a client can load just this scorecard.
   gameStartSeq: { type: Number, default: 1 },
   // The single over fans may predict. Moved on *before* that over's first ball is stored.
   open: { type: Mixed, default: null },
-  // Which server instance is bowling. Expires, so another can take over after a crash.
+  // Which server instance is bowling, or saving an operator's change. Expires in case it crashes.
   lease: { owner: { type: String, default: null }, until: { type: Date, default: new Date(0) } },
 }, { timestamps: true, minimize: false }));
 

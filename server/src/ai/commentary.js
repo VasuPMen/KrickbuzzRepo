@@ -34,6 +34,7 @@ const LINES = {
   bowled: ['BOWLED! {bowler} crashes one through {out}!', 'Timber! {out} is bowled by {bowler}.'],
   caught: ['OUT! {out} is caught by {fielder} off {bowler}.', 'In the air and taken! {fielder} holds on, {out} has to go.'],
   lbw: ['LBW! {bowler} traps {out} in front.', 'Up goes the finger! {out} is lbw to {bowler}.'],
+  'hit wicket': ['HIT WICKET! {out} disturbs the stumps and has to go.', '{out} is out hit wicket, bowled {bowler}.'],
   'run out': ['RUN OUT! {fielder} catches {out} short of the crease.', 'A mix-up, and {out} is run out by {fielder}.'],
   stumped: ['STUMPED! {out} is out of the crease and {fielder} is quick.', '{out} is beaten by {bowler}, and {fielder} whips off the bails.'],
 };
@@ -88,12 +89,17 @@ export class CommentaryQueue {
     if (!this.running) this.run();
   }
 
+  /** A ball the operator took back needs no line. */
+  drop(matchId, seq) {
+    this.pending = this.pending.filter((b) => b.matchId !== matchId || b.seq !== seq);
+  }
+
   async run() {
     this.running = true;
     while (this.pending.length && !this.closed) {
       const started = Date.now();
       const batch = this.pending.splice(0, this.maxBatch);
-      const withLlm = this.llm.available && this.useLlm(batch[0].matchId);
+      const withLlm = this.llm.available && batch.some((b) => this.useLlm(b.matchId));
       try {
         await this.write(batch, withLlm);
       } catch (err) {
@@ -106,7 +112,7 @@ export class CommentaryQueue {
   }
 
   async write(batch, withLlm) {
-    const lines = withLlm ? await this.ask(batch) : new Map();
+    const lines = withLlm ? await this.ask(batch.filter((b) => this.useLlm(b.matchId))) : new Map();
     for (const ball of batch) {
       const text = lines.get(`${ball.matchId}:${ball.seq}`);
       await this.save(ball, text ? { text, source: 'ai' } : { text: builtInLine(ball), source: 'built-in' });
@@ -118,13 +124,14 @@ export class CommentaryQueue {
     // seq repeats across matches, so each request covers a single match.
     for (const matchId of new Set(batch.map((b) => b.matchId))) {
       const balls = batch.filter((b) => b.matchId === matchId);
+      const names = balls.flatMap((b) => [b.striker, b.nonStriker, b.bowler, b.wicket?.playerOut].filter(Boolean).map((p) => p.name));
       const reply = await this.llm.json({
         system: SYSTEM, user: balls.map(ballFacts).join('\n'), maxTokens: 300 + balls.length * 90, timeoutMs: 8000, background: true,
       });
       for (const line of Array.isArray(reply?.lines) ? reply.lines : []) {
         const ball = balls.find((b) => b.seq === Number(line?.seq));
         const text = cleanLine(line?.text, 220);
-        if (ball && text && !findUngrounded(text, ballFacts(ball))) good.set(`${matchId}:${ball.seq}`, text);
+        if (ball && text && !findUngrounded(text, ballFacts(ball), names)) good.set(`${matchId}:${ball.seq}`, text);
       }
     }
     return good;

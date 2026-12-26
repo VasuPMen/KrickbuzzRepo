@@ -1,5 +1,6 @@
 import { memo, useMemo, useState } from 'react';
 import { ballLabel } from '@krikbuzz/shared';
+import { Squads } from './Squads.jsx';
 import { BallMark } from './BallMark.jsx';
 
 const PAGE = 60;
@@ -47,10 +48,13 @@ export function Feed({ balls, game, summaries, status }) {
 
   if (!balls.length) {
     return (
-      <div className="empty">
-        <h2>No balls yet</h2>
-        <p>{status === 'live' ? 'Commentary starts with the first ball.' : 'Ball-by-ball commentary will appear here when play starts.'}</p>
-      </div>
+      <>
+        <div className="empty">
+          <h2>No balls yet</h2>
+          <p>{status === 'live' ? 'Commentary starts with the first ball.' : 'Ball-by-ball commentary will appear here when play starts.'}</p>
+        </div>
+        <Squads teams={game.teams} />
+      </>
     );
   }
   return (

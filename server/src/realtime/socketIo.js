@@ -43,6 +43,7 @@ export function createSocketIo(httpServer, hub) {
       }
       socket.emit('ready', {
         latestSeq: room.lastSeq,
+        rev: room.rev,
         gameStartSeq: room.gameStartSeq,
         viewers: Math.max(1, hub.viewers(matchId)),
       });

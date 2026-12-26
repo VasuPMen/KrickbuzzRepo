@@ -6,7 +6,6 @@
  */
 
 export const BALLS_PER_OVER = 6;
-export const MAX_WICKETS = 10;
 
 /** Prediction buckets, in order. "Next one" for scoring means adjacent in this list. */
 export const BUCKETS = ['0-5', '6-10', '11+'];
@@ -41,8 +40,10 @@ export function round2(n) {
 
 const otherTeam = (state, teamId) => state.teams.find((t) => t.id !== teamId);
 
-export function createGame({ teams, oversPerInnings = 20, game = 1 }) {
+/** `manual`: a person scores this match, so batters come in when chosen, not in squad order. */
+export function createGame({ teams, oversPerInnings = 20, game = 1, manual = false }) {
   return {
+    manual,
     game,
     teams,
     oversPerInnings,
@@ -54,7 +55,7 @@ export function createGame({ teams, oversPerInnings = 20, game = 1 }) {
   };
 }
 
-export function createInnings(number, battingTeam, bowlingTeam, target = null) {
+export function createInnings(number, battingTeam, bowlingTeam, target = null, manual = false) {
   return {
     number,
     battingTeam: battingTeam.id,
@@ -71,13 +72,13 @@ export function createInnings(number, battingTeam, bowlingTeam, target = null) {
       balls: 0,
       fours: 0,
       sixes: 0,
-      status: i < 2 ? 'batting' : 'yet',
+      status: i < 2 && !manual ? 'batting' : 'yet',
       dismissal: null,
     })),
     bowling: [],
-    striker: battingTeam.players[0].id,
-    nonStriker: battingTeam.players[1].id,
-    nextIn: 2,
+    striker: manual ? null : battingTeam.players[0].id,
+    nonStriker: manual ? null : battingTeam.players[1].id,
+    nextIn: manual ? 0 : 2,
     freeHit: false,
     overInProgress: false,
     lastBowler: null,
@@ -108,12 +109,14 @@ export function applyBall(prev, ball) {
   if (ball.innings > state.innings.length) {
     const batting = state.teams.find((t) => t.id === ball.battingTeam);
     const target = ball.innings === 2 && state.innings[0] ? state.innings[0].runs + 1 : null;
-    inn = createInnings(ball.innings, batting, otherTeam(state, batting.id), target);
+    inn = createInnings(ball.innings, batting, otherTeam(state, batting.id), target, state.manual);
     state.innings.push(inn);
   } else {
     inn = cloneInnings(currentInnings(state));
     state.innings[state.innings.length - 1] = inn;
   }
+
+  if (state.manual) seatBatters(inn, ball);
 
   const overNo = overIndex(inn);
   if (!inn.overInProgress) {
@@ -184,7 +187,7 @@ export function applyBall(prev, ball) {
       player: out.name,
     });
     inn.partnership = { runs: 0, balls: 0 };
-    const incoming = inn.batting[inn.nextIn];
+    const incoming = state.manual ? null : inn.batting[inn.nextIn];
     if (incoming) {
       incoming.status = 'batting';
       inn.nextIn += 1;
@@ -197,7 +200,7 @@ export function applyBall(prev, ball) {
   over.balls.push(ballLabel(ball));
 
   // --- end of innings is checked before end of over: a chase can finish mid-over ---
-  const allOut = inn.wickets >= MAX_WICKETS;
+  const allOut = inn.wickets >= wicketsAvailable(inn);
   const oversDone = inn.legalBalls >= state.oversPerInnings * BALLS_PER_OVER;
   const chased = inn.target !== null && inn.runs >= inn.target;
   const overDone = ball.legal && inn.legalBalls % BALLS_PER_OVER === 0;
@@ -234,6 +237,23 @@ function cloneInnings(inn) {
   };
 }
 
+/** One batter is always left without a partner: 10 wickets for eleven players, fewer for a short side. */
+export const wicketsAvailable = (inn) => inn.batting.length - 1;
+
+/** The ball says who faced it. Anyone new comes in now, and the list stays in order of arrival. */
+function seatBatters(inn, ball) {
+  for (const { id } of [ball.striker, ball.nonStriker]) {
+    const from = inn.batting.findIndex((b) => b.id === id);
+    if (inn.batting[from].status !== 'yet') continue;
+    const [batter] = inn.batting.splice(from, 1);
+    batter.status = 'batting';
+    inn.batting.splice(inn.nextIn, 0, batter);
+    inn.nextIn += 1;
+  }
+  inn.striker = ball.striker.id;
+  inn.nonStriker = ball.nonStriker.id;
+}
+
 function swapStrike(inn) {
   [inn.striker, inn.nonStriker] = [inn.nonStriker, inn.striker];
 }
@@ -243,6 +263,7 @@ function describeDismissal(wicket, bowlerName) {
     case 'caught': return `c ${wicket.fielder} b ${bowlerName}`;
     case 'stumped': return `st ${wicket.fielder} b ${bowlerName}`;
     case 'run out': return `run out (${wicket.fielder})`;
+    case 'hit wicket': return `hit wicket b ${bowlerName}`;
     case 'lbw': return `lbw b ${bowlerName}`;
     default: return `b ${bowlerName}`;
   }
@@ -253,7 +274,7 @@ function resultOf(state) {
   const chasing = state.teams.find((t) => t.id === second.battingTeam);
   const defending = state.teams.find((t) => t.id === first.battingTeam);
   if (second.runs >= second.target) {
-    const wkts = MAX_WICKETS - second.wickets;
+    const wkts = wicketsAvailable(second) - second.wickets;
     return { winner: chasing.id, text: `${chasing.name} won by ${wkts} wicket${wkts === 1 ? '' : 's'}` };
   }
   const margin = first.runs - second.runs;

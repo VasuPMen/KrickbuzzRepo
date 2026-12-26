@@ -44,6 +44,17 @@ Without an LLM key everything still works: commentary uses built-in lines, "Ask 
 
 How it works, and the reasoning behind it, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## Scoring a match
+
+Fans see only matches an operator creates, and only what the operator enters. Log in with the admin account, then:
+
+1. **Create match**: two teams, 2 to 11 players each, venue and overs.
+2. **Toss**, then **Start match**.
+3. Choose the two batters and the bowler, and tap the runs for each ball. Wides, no-balls, byes, leg-byes and wickets have their own buttons. Totals, overs, rates and player figures are worked out from the balls.
+4. **Undo last ball** corrects a mistake on every fan's screen, and scores that over's predictions again.
+
+The brief also asks for a match with id `demo` that a simulator keeps live for the tests. It runs in the background at `/match/demo`, is labelled as simulated, and is not listed on the site. `GET /api/matches` returns it with `"manual": false`.
+
 ## API
 
 All bodies are JSON. Errors look like `{ "error": { "code": "OVER_LOCKED", "message": "..." } }`.
@@ -60,6 +71,11 @@ All bodies are JSON. Errors look like `{ "error": { "code": "OVER_LOCKED", "mess
 | `POST /api/matches/:id/chat` `{text}` | Login. 422 if blocked, 429 over the limit |
 | `POST /api/matches/:id/ask` `{question}` | `{ answer, source, facts }` |
 | `POST /api/matches/:id/simulate` | Admin. `{action: "start" \| "stop" \| "speed" \| "ball", event?, intervalMs?}` |
+| `POST /api/matches`, `PUT /api/matches/:id` | Admin. Create a match, or edit it before the toss: `{teams: [{name, short?, players: ["..."]}, ...], venue, oversPerInnings}` |
+| `POST /api/matches/:id/start` | Admin. `{tossWinner, decision: "bat" \| "bowl"}` |
+| `POST /api/matches/:id/score` | Admin. `{after, strikerId, nonStrikerId, bowlerId, runs, extra?, wicket?: {kind, playerOutId?, fielderId?}}`. `after` is the last seq seen, so a double tap scores once |
+| `POST /api/matches/:id/undo` | Admin. `{seq}` of the last ball. Fans get `{type: "undo", seq, rev}`, and the corrected ball reuses that seq |
+| `POST /api/matches/:id/end`, `DELETE /api/matches/:id` | Admin. Abandon without a result, or delete |
 | `WS /ws?matchId=<id>&since=<seq>` | Missed balls first, then live. Balls are `{"type":"ball","seq":...}` |
 
 `over` counts from 0 everywhere in the API, like the 12 in "12.3", and matches the `over` field on each ball. The interface shows it as "Over 13".

@@ -76,6 +76,15 @@ export async function voidRemaining({ matchId, game, innings }) {
   return res.modifiedCount;
 }
 
+/** The operator took back a ball: if it had ended an over, that over is waiting to be scored again. */
+export async function reopenOver(matchId, { game, innings, over, overComplete, inningsComplete }) {
+  const pending = { $set: { status: 'pending', points: 0, overRuns: null } };
+  if (overComplete || inningsComplete) await Prediction.updateMany({ matchId, game, innings, over, status: 'scored' }, pending);
+  if (inningsComplete) await Prediction.updateMany({ matchId, game, innings, status: 'void' }, pending);
+}
+
+export const voidAll = (matchId) => Prediction.updateMany({ matchId, status: 'pending' }, { $set: { status: 'void', points: 0 } });
+
 /** After a crash: settle anything left pending for overs that have since finished. */
 export async function settleLeftovers(matchId) {
   const pending = await Prediction.aggregate([

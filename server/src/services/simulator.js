@@ -1,10 +1,12 @@
 import { applyBall, createGame, nextOpenOver } from '@krikbuzz/shared';
 import { bowlBall } from '../engine/bowlBall.js';
-import { TEAMS } from '../engine/teams.js';
+import { teamsOf } from '../engine/teams.js';
 import { Ball, Match } from '../models.js';
 
 const sameOver = (a, b) => (!a && !b) || (a && b && a.game === b.game && a.innings === b.innings && a.over === b.over);
 const DUPLICATE_KEY = 11000;
+/** The brief asks for a ball at least every 3 seconds; stay clear of that so a slow write cannot break it. */
+export const MAX_INTERVAL_MS = 2500;
 
 /**
  * Bowls every running match. Any instance may do it, but only the one holding the match's
@@ -31,14 +33,14 @@ export class Simulator {
   async scan() {
     if (this.stopped) return;
     const now = new Date();
-    const free = await Match.find({ running: true, 'lease.until': { $lt: now } }, { _id: 1 }).lean();
+    const free = await Match.find({ running: true, manual: { $ne: true }, 'lease.until': { $lt: now } }, { _id: 1 }).lean();
     for (const { _id } of free) if (!this.matches.has(_id)) await this.acquire(_id);
   }
 
   async acquire(matchId) {
     const now = Date.now();
     const match = await Match.findOneAndUpdate(
-      { _id: matchId, running: true, 'lease.until': { $lt: new Date(now) } },
+      { _id: matchId, running: true, manual: { $ne: true }, 'lease.until': { $lt: new Date(now) } },
       { $set: { lease: { owner: this.bus.instanceId, until: new Date(now + this.config.leaseMs) } } },
       { returnDocument: 'after' },
     ).lean();
@@ -47,7 +49,7 @@ export class Simulator {
     const run = {
       matchId,
       loop: match.loop,
-      intervalMs: match.intervalMs || this.config.ballIntervalMs,
+      intervalMs: Math.min(match.intervalMs || this.config.ballIntervalMs, MAX_INTERVAL_MS),
       open: match.open,
       force: null,
       busy: false,
@@ -63,7 +65,7 @@ export class Simulator {
 
   /** Rebuild the match from its stored balls: they are the only source of truth. */
   async restore(match) {
-    const teams = match.teams.map((id) => TEAMS[id]);
+    const teams = teamsOf(match);
     const last = await Ball.findOne({ matchId: match._id }).sort({ seq: -1 }).lean();
     if (!last) return createGame({ teams, oversPerInnings: match.oversPerInnings });
     const balls = await Ball.find({ matchId: match._id, game: last.game }).sort({ seq: 1 }).lean();

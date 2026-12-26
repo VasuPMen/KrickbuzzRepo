@@ -2,7 +2,7 @@
   "name": "Krikbuzz Live",
   "short_name": "Krikbuzz",
   "description": "Live cricket scores ball by ball, with AI commentary, over predictions and fan chat.",
-  "start_url": "/match/demo",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#0f3d2e",

@@ -1,5 +1,5 @@
 import { battersOf, bowlersOf, buildFacts, describe, plural, teamName } from './facts.js';
-import { cleanLine, findUngrounded } from './guard.js';
+import { cleanLine, findUngrounded, namesIn } from './guard.js';
 
 const SYSTEM = `You write the summary shown when an innings of a cricket match ends, using ONLY the numbered facts provided.
 Rules:
@@ -41,7 +41,7 @@ export async function summariseInnings(state, inn, llm) {
   const grounded = (item) => {
     const text = cleanLine(item?.text, 260);
     const cited = facts.filter((f) => Array.isArray(item?.factIds) && item.factIds.includes(f.id)).map((f) => f.text).join('\n');
-    return text && cited && !findUngrounded(text, cited) ? text : null;
+    return text && cited && !findUngrounded(text, cited, namesIn(state.teams)) ? text : null;
   };
   const headline = grounded(reply?.headline);
   const kept = (Array.isArray(reply?.highlights) ? reply.highlights : []).map(grounded).filter(Boolean).slice(0, 3);

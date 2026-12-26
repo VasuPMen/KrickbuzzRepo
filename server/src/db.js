@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { config } from './config.js';
-import { SEED_MATCHES } from './engine/teams.js';
+import { DEMO_MATCH } from './engine/teams.js';
 import { Ball, ChatMessage, InningsSummary, Match, Prediction, PushSubscription, Setting, User } from './models.js';
 import { hashPassword } from './services/passwords.js';
 
@@ -30,13 +30,13 @@ export async function closeDb() {
 }
 
 async function seed() {
-  for (const m of SEED_MATCHES) {
-    await Match.updateOne(
-      { _id: m._id },
-      { $setOnInsert: { ...m, oversPerInnings: config.oversPerInnings, open: { game: 1, innings: 1, over: 0 } } },
-      { upsert: true },
-    );
-  }
+  await Match.updateOne(
+    { _id: DEMO_MATCH._id },
+    { $setOnInsert: { ...DEMO_MATCH, oversPerInnings: config.oversPerInnings, open: { game: 1, innings: 1, over: 0 } } },
+    { upsert: true },
+  );
+  // Earlier versions also seeded two simulated fixtures. They are no longer listed or played.
+  await Match.updateMany({ _id: { $ne: DEMO_MATCH._id }, manual: { $ne: true }, running: true }, { $set: { running: false } });
   const { email, password } = config.admin;
   if (email && password) {
     const normalised = email.trim().toLowerCase();

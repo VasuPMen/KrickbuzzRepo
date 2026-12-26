@@ -8,7 +8,7 @@ export function AuthPage({ mode }) {
   const { user, submit } = useAuth();
   const navigate = useNavigate();
   const { state } = useLocation();
-  const from = state?.from || '/match/demo';
+  const from = state?.from || '/';
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);

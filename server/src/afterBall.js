@@ -1,6 +1,6 @@
 import { currentInnings } from '@krikbuzz/shared';
 import { summariseInnings } from './ai/summary.js';
-import { InningsSummary } from './models.js';
+import { Ball, InningsSummary } from './models.js';
 import { ballStore } from './services/ballStore.js';
 import { leaderboard, settleOver, voidRemaining } from './services/predictions.js';
 import { pushWicket } from './services/push.js';
@@ -12,7 +12,9 @@ import { pushWicket } from './services/push.js';
 export function createAfterBall({ bus, llm, commentary, historyBalls = 0 }) {
   const job = (name, fn) => fn().catch((err) => console.error(`[after-ball] ${name}:`, err.message));
 
+  /** Resolves once predictions are scored. Only an operator's match waits for that, so an undo is exact. */
   return ({ matchId, ball, state }) => {
+    let scored = Promise.resolve();
     commentary.push({ ...ball, matchId });
 
     if (ball.wicket) {
@@ -23,7 +25,7 @@ export function createAfterBall({ bus, llm, commentary, historyBalls = 0 }) {
     if (ball.overComplete || ball.inningsComplete) {
       const over = currentInnings(state).overs.at(-1);
       const key = { matchId, game: ball.game, innings: ball.innings };
-      job('predictions', async () => {
+      scored = job('predictions', async () => {
         const settled = await settleOver({ ...key, over: over.over, runs: over.runs });
         if (ball.inningsComplete) await voidRemaining(key);
         bus.publish({
@@ -39,9 +41,12 @@ export function createAfterBall({ bus, llm, commentary, historyBalls = 0 }) {
       job('summary', async () => {
         const inn = currentInnings(state);
         const summary = { game: ball.game, innings: ball.innings, battingTeam: inn.battingTeam, ...(await summariseInnings(state, inn, llm)) };
+        // The operator may have taken this ball back while the summary was being written.
+        if (!(await Ball.exists({ matchId, seq: ball.seq, ts: ball.ts }))) return;
         await InningsSummary.updateOne({ matchId, game: ball.game, innings: ball.innings }, { $setOnInsert: summary }, { upsert: true });
         bus.publish({ type: 'summary', matchId, summary });
       });
     }
+    return scored;
   };
 }

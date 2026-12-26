@@ -11,6 +11,7 @@ import { Hub } from './realtime/hub.js';
 import { createSocketIo } from './realtime/socketIo.js';
 import { createWsTransport } from './realtime/wsServer.js';
 import { ballStore } from './services/ballStore.js';
+import { Operator } from './services/operator.js';
 import { settleLeftovers } from './services/predictions.js';
 import { initPush } from './services/push.js';
 import { RateLimiter } from './services/rateLimiter.js';
@@ -40,12 +41,16 @@ export async function startServer({ port = config.port, llm = new Llm() } = {}) 
     intervalMs: config.ai.commentaryIntervalMs,
     useLlm: (matchId) => !config.ai.saveQuotaWhenIdle || hub.viewers(matchId) > 0 || activity.recent(matchId),
     async save(ball, { text, source }) {
-      await Ball.updateOne({ matchId: ball.matchId, seq: ball.seq }, { $set: { commentary: { text, source } } });
+      // ts as well as seq: an operator may have replaced this ball in the meantime.
+      const { matchedCount } = await Ball.updateOne({ matchId: ball.matchId, seq: ball.seq, ts: ball.ts }, { $set: { commentary: { text, source } } });
+      if (!matchedCount) return;
       bus.publish({ type: 'commentary', matchId: ball.matchId, seq: ball.seq, text, source });
     },
   });
 
-  const app = createApp({ hub, bus, limiter, llm, activity });
+  const onBall = createAfterBall({ bus, llm, commentary, historyBalls: config.historyBalls });
+  const operator = new Operator({ bus, hub, onBall, commentary });
+  const app = createApp({ hub, bus, limiter, llm, activity, operator });
   const http = createServer(app);
   const io = createSocketIo(http, hub);
   const ws = createWsTransport(hub);
@@ -63,21 +68,19 @@ export async function startServer({ port = config.port, llm = new Llm() } = {}) 
     http.once('error', reject);
     http.listen(port, resolve);
   });
-  const simulator = new Simulator({
-    bus,
-    config,
-    onBall: createAfterBall({ bus, llm, commentary, historyBalls: config.historyBalls }),
-    async onTakeOver({ matchId, lastSeq }) {
-      try {
-        await settleLeftovers(matchId);
-        const silent = await Ball.find({ matchId, seq: { $lte: lastSeq }, commentary: null }).sort({ seq: -1 }).limit(100).lean();
-        for (const ball of silent.reverse()) commentary.push(ball);
-      } catch (err) {
-        console.error('[take-over]', err.message);
-      }
-    },
-  });
+  /** Score predictions and write commentary that a crash or restart left undone. */
+  async function onTakeOver({ matchId, lastSeq = Infinity }) {
+    try {
+      await settleLeftovers(matchId);
+      const silent = await Ball.find({ matchId, seq: { $lte: lastSeq }, commentary: null }).sort({ seq: -1 }).limit(100).lean();
+      for (const ball of silent.reverse()) commentary.push(ball);
+    } catch (err) {
+      console.error('[take-over]', err.message);
+    }
+  }
+  const simulator = new Simulator({ bus, config, onBall, onTakeOver });
   await simulator.start();
+  for (const m of await Match.find({ manual: true, toss: { $ne: null } }, { _id: 1 }).lean()) onTakeOver({ matchId: m._id });
 
   const actualPort = http.address().port;
   console.log(`[server] http://localhost:${actualPort} (AI: ${llm.available ? llm.providers.map((p) => p.model).join(', ') : 'no key set, using built-in fallbacks'})`);

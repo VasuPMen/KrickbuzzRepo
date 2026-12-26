@@ -1,5 +1,3 @@
-import { TEAMS } from '../engine/teams.js';
-
 /**
  * Checks LLM text against the facts it was given. The rule: every number and every player or
  * team in the text must appear in those facts. If not, the text is thrown away and the caller
@@ -21,20 +19,23 @@ export function numbersIn(text) {
   return [...digits, ...words];
 }
 
-const PLAYERS = Object.values(TEAMS).flatMap((t) => t.players.map((p) => p.name));
-const TEAM_WORDS = Object.values(TEAMS).flatMap((t) => t.name.split(' '));
-const NAME_PARTS = new Set([...PLAYERS.flatMap((n) => n.split(' ')), ...TEAM_WORDS].map((s) => s.toLowerCase()));
+const wordsOf = (text) => new Set(text.toLowerCase().match(/[\p{L}\p{M}]+/gu) || []);
 
-const wordsOf = (text) => new Set(text.toLowerCase().match(/[a-z]+/g) || []);
+/** Every team and player in a match, for `names` below. */
+export const namesIn = (teams) => teams.flatMap((t) => [t.name, ...t.players.map((p) => p.name)]);
 
-/** Returns null if the text is grounded, otherwise why it is not. */
-export function findUngrounded(text, facts) {
+/**
+ * Returns null if the text is grounded, otherwise why it is not.
+ * `names` are the people and teams of this match: one may appear only if the facts mention it.
+ */
+export function findUngrounded(text, facts, names = []) {
   // Facts always write numbers as digits; "fours" or "maiden" in them must not license a 4.
   const allowedNumbers = new Set((facts.match(/\d+(?:\.\d+)?/g) || []).map(Number));
   for (const n of numbersIn(text)) if (!allowedNumbers.has(n)) return `number ${n}`;
 
   const factWords = wordsOf(facts);
-  for (const w of wordsOf(text)) if (NAME_PARTS.has(w) && !factWords.has(w)) return `name ${w}`;
+  const nameParts = new Set(names.flatMap((n) => [...wordsOf(n)]).filter((w) => w.length > 2));
+  for (const w of wordsOf(text)) if (nameParts.has(w) && !factWords.has(w)) return `name ${w}`;
 
   // A capitalised word in mid-sentence is a name. If the facts never mention it, it is invented.
   for (const w of text.match(/(?<=[A-Za-z0-9,;:] )[A-Z][a-z]+/g) || []) {

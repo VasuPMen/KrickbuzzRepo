@@ -32,6 +32,12 @@ Storing before publishing means that any ball a fan has seen can be replayed to 
 
 `shared/cricket.js` is a pure function from a list of balls to a scorecard. The simulator uses it to decide the match state, the API to answer score requests, the AI layer to build its facts, and the browser to draw the board. There is no second implementation to disagree with it. Tests play 300 random matches and check that batting, bowling, extras and over totals all add up to the same score.
 
+## Matches scored by an operator
+
+An operator's ball takes the same path as a simulated one: `scoreBall.js` checks it against the laws, then it is locked, stored and published in the same order. Nothing downstream knows the difference. A short lock on the match, held in MongoDB, lets one change through at a time across instances.
+
+Undo deletes the last stored ball and raises the match's `rev`. Connected fans get an `undo` event and fold their balls again without it. A fan who was away sees a different `rev` on reconnecting and reloads the scorecard, so nobody keeps a ball that was taken back.
+
 ## How does a reconnecting fan get the balls they missed?
 
 The client remembers the `seq` of its last ball and sends it as `since` when it reconnects. The hub then:

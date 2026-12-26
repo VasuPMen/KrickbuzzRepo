@@ -1,5 +1,5 @@
 import { applyBall, createGame } from '@krikbuzz/shared';
-import { TEAMS } from '../engine/teams.js';
+import { teamsOf } from '../engine/teams.js';
 
 const RING_SIZE = 600; // a little over two innings: enough to load a scorecard without touching MongoDB
 const REPLAY_BATCH = 500;
@@ -58,8 +58,9 @@ export class Hub {
       matchId,
       match,
       ring: [],
+      rev: match.rev || 0,
       lastSeq: 0,
-      state: createGame({ teams: match.teams.map((id) => TEAMS[id]), oversPerInnings: match.oversPerInnings }),
+      state: createGame({ teams: teamsOf(match), oversPerInnings: match.oversPerInnings, manual: match.manual }),
       gameStartSeq: 1,
       chain: Promise.resolve(),
       lastArrival: Date.now(),
@@ -80,7 +81,7 @@ export class Hub {
   }
 
   startGame(room, game, seq) {
-    room.state = createGame({ teams: room.state.teams, oversPerInnings: room.state.oversPerInnings, game });
+    room.state = createGame({ teams: room.state.teams, oversPerInnings: room.state.oversPerInnings, manual: room.state.manual, game });
     room.gameStartSeq = seq;
   }
 
@@ -93,6 +94,22 @@ export class Hub {
     if (event.type === 'control') return; // for the simulator, not for fans
     if (event.type === 'ball') {
       this.enqueue(event.matchId, (room) => this.ingest(room, event));
+      return;
+    }
+    if (event.type === 'undo') {
+      this.enqueue(event.matchId, (room) => this.undo(room, event));
+      return;
+    }
+    if (event.type === 'match_updated') {
+      this.enqueue(event.matchId, (room) => this.refresh(room, event));
+      return;
+    }
+    if (event.type === 'match_deleted') {
+      if (!this.rooms.has(event.matchId)) return;
+      this.enqueue(event.matchId, (room) => {
+        this.broadcast(room, event);
+        this.rooms.delete(event.matchId);
+      });
       return;
     }
     if (event.type === 'commentary') {
@@ -141,6 +158,32 @@ export class Hub {
     this.broadcast(room, ball);
   }
 
+  /** An operator took back a ball. Its seq will be used again by the ball that replaces it. */
+  async undo(room, event) {
+    if (event.rev <= room.rev) return; // loaded from the database after this happened
+    const balls = (await this.store.ballsOfGame(room.matchId, room.state.game)).filter((b) => b.seq < event.seq);
+    this.startGame(room, room.state.game, room.gameStartSeq);
+    for (const ball of balls) room.state = applyBall(room.state, ball);
+    room.ring = room.ring.filter((b) => b.seq < event.seq);
+    room.lastSeq = event.seq - 1;
+    room.rev = event.rev;
+    this.broadcast(room, event);
+  }
+
+  /** Teams, toss or status changed. Squads can only change before the first ball. */
+  async refresh(room, event) {
+    const match = await this.store.match(room.matchId);
+    if (!match) return;
+    room.match = match;
+    if (!room.lastSeq) room.state = createGame({ teams: teamsOf(match), oversPerInnings: match.oversPerInnings, manual: match.manual });
+    this.broadcast(room, event);
+  }
+
+  /** Resolves once everything published so far for this match has been applied here. */
+  settled(matchId) {
+    return this.enqueue(matchId, () => {});
+  }
+
   broadcast(room, event) {
     const json = JSON.stringify(event);
     for (const t of this.transports) t.broadcast(room.matchId, event, json);
@@ -179,8 +222,10 @@ export class Hub {
 
   /** If no ball arrives for a while (e.g. Redis is down), pull from the database instead. */
   checkSilence() {
-    for (const [matchId, { lastArrival }] of this.rooms) {
-      if (Date.now() - lastArrival < this.silenceMs || !this.localCount(matchId)) continue;
+    for (const [matchId, open] of this.rooms) {
+      if (Date.now() - open.lastArrival < this.silenceMs || !this.localCount(matchId)) continue;
+      // Minutes between balls are normal when a person is scoring, so look less often.
+      if (open.match.manual) open.lastArrival = Date.now();
       this.enqueue(matchId, async (room) => {
         const missed = await this.store.ballsSince(matchId, room.lastSeq, REPLAY_BATCH);
         for (const ball of missed) this.deliver(room, ball);

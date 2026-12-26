@@ -71,7 +71,8 @@ export function buildFacts(state, { overs = true } = {}) {
     add('The match has not started.');
     return facts;
   }
-  add(state.complete ? `The match is over: ${state.result.text}.` : `The match is in progress, in innings ${state.innings.length}.`);
+  if (state.abandoned) add('The match was abandoned with no result.');
+  else add(state.complete ? `The match is over: ${state.result.text}.` : `The match is in progress, in innings ${state.innings.length}.`);
 
   const inn = currentInnings(state);
   for (const i of state.innings) add(describe.innings(state, i));

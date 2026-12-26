@@ -119,7 +119,7 @@ export function Predict({ matchId, match, game, settled, resync, notify, online 
   );
 }
 
-export function Leaderboard({ matchId, live, resync, game }) {
+export function Leaderboard({ matchId, live, resync, game, loop }) {
   const { user } = useAuth();
   const [scope, setScope] = useState('all');
   const [rows, setRows] = useState(null);
@@ -142,10 +142,12 @@ export function Leaderboard({ matchId, live, resync, game }) {
     <section className="leaderboard">
       <div className="row">
         <h2>Leaderboard</h2>
-        <div className="switch" role="group" aria-label="Leaderboard period">
-          <button type="button" aria-pressed={scope === 'all'} onClick={() => setScope('all')}>All time</button>
-          <button type="button" aria-pressed={scope === 'game'} onClick={() => setScope('game')}>This match</button>
-        </div>
+        {loop && (
+          <div className="switch" role="group" aria-label="Leaderboard period">
+            <button type="button" aria-pressed={scope === 'all'} onClick={() => setScope('all')}>All time</button>
+            <button type="button" aria-pressed={scope === 'game'} onClick={() => setScope('game')}>This match</button>
+          </div>
+        )}
       </div>
       {!rows && !failed && <div className="skeleton lines" aria-label="Loading leaderboard" role="status" />}
       {failed && !rows && <p className="error">The leaderboard did not load. <button type="button" className="link" onClick={load}>Try again</button></p>}

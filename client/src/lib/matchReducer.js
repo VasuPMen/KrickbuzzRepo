@@ -11,7 +11,7 @@ export const initialMatch = {
   fromCache: false,
 };
 
-const freshGame = (match, game) => createGame({ teams: match.teams, oversPerInnings: match.oversPerInnings, game });
+const freshGame = (match, game) => createGame({ teams: match.teams, oversPerInnings: match.oversPerInnings, manual: match.manual, game });
 
 function addBalls(state, incoming) {
   let { game, balls, lastSeq } = state;
@@ -61,7 +61,18 @@ export function matchReducer(state, action) {
       return addBalls(base, balls);
     }
     case 'refreshed': // newer match details for the scorecard already on screen
-      return { ...state, match: action.match, viewers: action.match.viewers };
+      return {
+        ...state,
+        match: action.match,
+        viewers: action.match.viewers,
+        // Teams can still change until the first ball.
+        game: state.balls.length ? state.game : freshGame(action.match, action.match.game),
+      };
+    case 'undo': { // the operator took back a ball
+      const balls = state.balls.filter((b) => b.seq < action.seq);
+      if (balls.length === state.balls.length) return state;
+      return addBalls({ ...state, game: freshGame(state.match, state.game.game), balls: [], lastSeq: action.seq - 1 - balls.length }, balls);
+    }
     case 'balls': return addBalls(state, action.balls);
     case 'commentary': return addCommentary(state, action.lines);
     case 'viewers': return { ...state, viewers: action.count };
@@ -77,5 +88,6 @@ export function matchReducer(state, action) {
 export function resumable(saved, match) {
   if (!saved?.balls?.length) return false;
   const last = saved.balls[saved.balls.length - 1].seq;
+  if ((saved.match?.rev || 0) !== (match.rev || 0)) return false; // a ball was taken back since
   return saved.balls[0].seq === match.gameStartSeq && last <= match.latestSeq;
 }

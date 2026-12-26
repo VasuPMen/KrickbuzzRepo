@@ -4,30 +4,30 @@ import { currentInnings, scoreOf } from '@krikbuzz/shared';
 import { askMatch } from '../ai/ask.js';
 import { moderate } from '../ai/moderation.js';
 import { FORCED_EVENTS } from '../engine/bowlBall.js';
-import { TEAMS } from '../engine/teams.js';
+import { DEMO_MATCH, teamsOf } from '../engine/teams.js';
 import { HttpError } from '../errors.js';
 import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js';
 import { Ball, ChatMessage, InningsSummary, Match } from '../models.js';
 import { leaderboard, myPredictions, placePrediction } from '../services/predictions.js';
 import { subscribe, unsubscribe } from '../services/push.js';
+import { MAX_INTERVAL_MS } from '../services/simulator.js';
 
-const publicTeam = (id) => {
-  const { name, short, players } = TEAMS[id];
-  return { id, name, short, players: players.map((p) => ({ id: p.id, name: p.name })) };
-};
+const publicTeam = ({ id, name, short, players }) => ({ id, name, short, players: players.map((p) => ({ id: p.id, name: p.name })) });
 
 const publicMessage = (m) => ({
   id: String(m._id), userId: String(m.user), name: m.name, role: m.role, text: m.text, createdAt: m.createdAt,
 });
 
-export function matchRoutes({ hub, bus, limiter, llm, activity }) {
+export function matchRoutes({ hub, bus, limiter, llm, activity, operator }) {
   const router = Router();
 
   function present(match, room, { squads = false } = {}) {
     const innings = room.state.innings.map((inn) => scoreOf(inn, match.oversPerInnings));
     const started = innings.length > 0;
+    const teams = teamsOf(match);
     let status = 'upcoming';
     if (match.running) status = 'live';
+    else if (match.abandoned) status = 'completed';
     else if (started) status = room.state.complete ? 'completed' : 'paused';
     return {
       id: match._id,
@@ -35,12 +35,17 @@ export function matchRoutes({ hub, bus, limiter, llm, activity }) {
       venue: match.venue,
       status,
       loop: match.loop,
-      teams: match.teams.map((id) => (squads ? publicTeam(id) : { id, name: TEAMS[id].name, short: TEAMS[id].short })),
+      manual: match.manual === true, // false: played by the simulator
+      teams: teams.map((t) => (squads ? publicTeam(t) : { id: t.id, name: t.name, short: t.short })),
       oversPerInnings: match.oversPerInnings,
       game: room.state.game,
       score: scoreOf(currentInnings(room.state), match.oversPerInnings),
       innings,
-      result: room.state.result?.text || null,
+      toss: match.toss ? `${teams.find((t) => t.id === match.toss.winner).name} won the toss and chose to ${match.toss.decision}` : null,
+      battingFirst: match.battingFirst,
+      abandoned: match.abandoned === true,
+      rev: room.rev,
+      result: match.abandoned ? 'Match abandoned, no result' : room.state.result?.text || null,
       latestSeq: room.lastSeq,
       gameStartSeq: room.gameStartSeq,
       openOver: match.open,
@@ -49,8 +54,9 @@ export function matchRoutes({ hub, bus, limiter, llm, activity }) {
   }
 
   router.get('/', async (req, res) => {
-    const matches = await Match.find().lean();
-    matches.sort((a, b) => (b._id === 'demo') - (a._id === 'demo') || b.running - a.running);
+    const matches = await Match.find({ $or: [{ manual: true }, { _id: DEMO_MATCH._id }] }).lean();
+    const rank = (m) => (m.running ? 0 : m.toss ? 2 : 1); // live, then upcoming, then finished
+    matches.sort((a, b) => (b._id === DEMO_MATCH._id ? -1 : 0) - (a._id === DEMO_MATCH._id ? -1 : 0) || rank(a) - rank(b) || b.createdAt - a.createdAt);
     const rows = await Promise.all(matches.map(async (m) => present(m, await hub.room(m._id))));
     res.json({ matches: rows });
   });
@@ -64,7 +70,41 @@ export function matchRoutes({ hub, bus, limiter, llm, activity }) {
 
   router.get('/:id', async (req, res) => {
     const match = await Match.findById(req.params.id).lean();
+    if (!match) throw new HttpError(404, 'MATCH_NOT_FOUND', 'There is no match with that id.');
     res.json({ match: present(match, req.room, { squads: true }) });
+  });
+
+  // --- operator: matches scored by a person ---
+  const admin = [requireAuth, requireRole('admin')];
+  async function showMatch(res, id, extra = {}, status = 200) {
+    await hub.settled(id);
+    const room = await hub.room(id);
+    res.status(status).json({ ...extra, match: present(await Match.findById(id).lean(), room, { squads: true }) });
+  }
+  router.post('/', ...admin, async (req, res) => showMatch(res, await operator.create(req.body), {}, 201));
+  router.put('/:id', ...admin, async (req, res) => {
+    await operator.edit(req.params.id, req.body);
+    await showMatch(res, req.params.id);
+  });
+  router.post('/:id/start', ...admin, async (req, res) => {
+    await operator.start(req.params.id, req.body);
+    await showMatch(res, req.params.id);
+  });
+  router.post('/:id/score', ...admin, async (req, res) => {
+    const ball = await operator.score(req.params.id, req.body);
+    await showMatch(res, req.params.id, { ball }, 201);
+  });
+  router.post('/:id/undo', ...admin, async (req, res) => {
+    await operator.undo(req.params.id, req.body);
+    await showMatch(res, req.params.id);
+  });
+  router.post('/:id/end', ...admin, async (req, res) => {
+    await operator.end(req.params.id);
+    await showMatch(res, req.params.id);
+  });
+  router.delete('/:id', ...admin, async (req, res) => {
+    await operator.remove(req.params.id);
+    res.json({ ok: true });
   });
 
   // Streamed, because "every ball after seq" can be a very long answer for a match that never ends.
@@ -147,7 +187,7 @@ export function matchRoutes({ hub, bus, limiter, llm, activity }) {
       res.set('Retry-After', String(Math.ceil(slot.retryAfterMs / 1000)));
       throw new HttpError(429, 'RATE_LIMITED', 'That is a lot of questions. Wait a moment and ask again.');
     }
-    res.json(await askMatch(question, req.room.state, llm));
+    res.json(await askMatch(question, { ...req.room.state, abandoned: req.room.match.abandoned }, llm));
   });
 
   router.get('/:id/summaries', async (req, res) => {
@@ -173,14 +213,15 @@ export function matchRoutes({ hub, bus, limiter, llm, activity }) {
   router.post('/:id/simulate', requireAuth, requireRole('admin'), async (req, res) => {
     const matchId = req.params.id;
     const { action = 'start', event = null, intervalMs } = req.body;
+    if (req.room.match.manual) throw new HttpError(409, 'SCORED_BY_OPERATOR', 'An operator scores this match, so it cannot be simulated.');
     if (action === 'start') {
       await Match.updateOne({ _id: matchId }, { $set: { running: true } });
     } else if (action === 'stop') {
       if (matchId === 'demo') throw new HttpError(409, 'DEMO_ALWAYS_LIVE', 'The demo match is always live.');
       await Match.updateOne({ _id: matchId }, { $set: { running: false } });
     } else if (action === 'speed') {
-      if (!Number.isInteger(intervalMs) || intervalMs < 500 || intervalMs > 3000) {
-        throw new HttpError(400, 'BAD_INTERVAL', 'intervalMs must be between 500 and 3000.');
+      if (!Number.isInteger(intervalMs) || intervalMs < 500 || intervalMs > MAX_INTERVAL_MS) {
+        throw new HttpError(400, 'BAD_INTERVAL', 'intervalMs must be between 500 and 2500.');
       }
       await Match.updateOne({ _id: matchId }, { $set: { intervalMs } });
     } else if (action === 'ball') {

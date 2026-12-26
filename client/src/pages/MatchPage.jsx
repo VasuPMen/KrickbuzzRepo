@@ -55,6 +55,10 @@ function MatchCentre({ id }) {
       setSettled(event);
       if (event.leaderboard) setBoard(event.leaderboard);
     },
+    undo: () => {
+      setSettled(null);
+      setResync((n) => n + 1);
+    },
     summary: ({ summary }) => setSummaries((s) => [summary, ...s]),
     resync: ({ missed }) => {
       setResync((n) => n + 1);
@@ -129,7 +133,9 @@ function MatchCentre({ id }) {
             {connection === 'offline' ? "You're offline. This is the last score we have; every ball you miss will be filled in." : 'Connecting to the live feed.'}
           </p>
         )}
-        {user?.role === 'admin' && <AdminPanel matchId={id} status={match.status} onChanged={setStatusOverride} notify={notify} />}
+        {!match.manual && <p className="banner">This is a simulated demo match with made-up teams.</p>}
+        {user?.role === 'admin' && match.manual && <p className="operator-link"><Link className="button" to={`/operate/${id}`}>Score this match</Link></p>}
+        {user?.role === 'admin' && !match.manual && <AdminPanel matchId={id} status={match.status} onChanged={setStatusOverride} notify={notify} />}
         {wide && <Tabs label="Match" tabs={MAIN} active={main} onChange={setMain} />}
         <Panel id="live" active={showing('live')}><Feed balls={balls} game={game} summaries={summaries} status={match.status} /></Panel>
         <Panel id="card" active={showing('card')}><Scorecard game={game} /></Panel>
@@ -138,7 +144,7 @@ function MatchCentre({ id }) {
         {wide && <Tabs label="Take part" tabs={withBadge(SIDE)} active={side} onChange={setSide} />}
         <Panel id="predict" active={showing('predict')}>
           <Predict matchId={id} match={match} game={game} settled={settled} resync={resync} notify={notify} online={online} />
-          <Leaderboard matchId={id} live={board} resync={resync} game={game.game} />
+          <Leaderboard matchId={id} live={board} resync={resync} game={game.game} loop={match.loop} />
         </Panel>
         <Panel id="chat" active={showing('chat')}>
           <Chat matchId={id} messages={messages} setMessages={setMessages} resync={resync} active={chatOpen} online={online} />
@@ -159,7 +165,8 @@ function Announcer({ balls }) {
   const seen = useRef(balls.length ? balls[balls.length - 1].seq : 0);
   useEffect(() => {
     const last = balls[balls.length - 1];
-    if (!last || last.seq <= seen.current) return;
+    if (!last || last.seq < seen.current) seen.current = last ? last.seq : 0; // a ball was taken back
+    if (!last || last.seq === seen.current) return;
     seen.current = last.seq;
     const score = `${last.score.runs} for ${last.score.wickets}`;
     if (last.wicket) setText(`Wicket. ${last.wicket.playerOut.name} out, ${last.wicket.kind}. ${score}.`);

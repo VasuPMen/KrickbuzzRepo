@@ -2,8 +2,10 @@ import { Link, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './lib/auth.jsx';
 import { AuthPage } from './pages/AuthPage.jsx';
 import { HomePage } from './pages/HomePage.jsx';
+import { MatchFormPage } from './pages/MatchFormPage.jsx';
 import { MatchPage } from './pages/MatchPage.jsx';
 import { NotFoundPage } from './pages/NotFoundPage.jsx';
+import { OperatePage } from './pages/OperatePage.jsx';
 
 export function App() {
   return (
@@ -13,6 +15,9 @@ export function App() {
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/match/:id" element={<MatchPage />} />
+        <Route path="/operate/new" element={<MatchFormPage key="new" />} />
+        <Route path="/operate/:id" element={<OperatePage />} />
+        <Route path="/operate/:id/edit" element={<MatchFormPage key="edit" />} />
         <Route path="/login" element={<AuthPage key="login" mode="login" />} />
         <Route path="/signup" element={<AuthPage key="signup" mode="signup" />} />
         <Route path="*" element={<NotFoundPage />} />
@@ -34,7 +39,7 @@ function Header() {
       <nav aria-label="Account">
         {user ? (
           <>
-            <span className="who">{user.name}{user.role === 'admin' && <b className="tag">admin</b>}</span>
+            <span className="who"><span>{user.name}</span>{user.role === 'admin' && <b className="tag">admin</b>}</span>
             <button type="button" className="link" onClick={logout}>Log out</button>
           </>
         ) : (

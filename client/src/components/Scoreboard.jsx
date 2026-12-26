@@ -30,10 +30,10 @@ export const Scoreboard = forwardRef(function Scoreboard({ match, game, connecti
           {connection === 'live' && viewers > 0 && <span> · {viewers.toLocaleString('en-IN')} watching</span>}
         </p>
       </div>
-      {inn ? <Innings game={game} inn={inn} /> : (
+      {inn ? <Innings game={game} inn={inn} abandoned={match.abandoned} /> : (
         <div className="board-empty">
           <h1>{match.title}</h1>
-          <p>{live ? 'The first ball is on its way.' : 'This match has not started yet.'}</p>
+          <p>{match.toss ? `${match.toss}. ` : ''}{live ? 'The first ball is on its way.' : match.abandoned ? 'Match abandoned, no result.' : 'This match has not started yet.'}</p>
         </div>
       )}
       {children}
@@ -41,7 +41,7 @@ export const Scoreboard = forwardRef(function Scoreboard({ match, game, connecti
   );
 });
 
-function Innings({ game, inn }) {
+function Innings({ game, inn, abandoned }) {
   const score = scoreOf(inn, game.oversPerInnings);
   const team = game.teams.find((t) => t.id === inn.battingTeam);
   const other = game.teams.find((t) => t.id === inn.bowlingTeam);
@@ -52,7 +52,8 @@ function Innings({ game, inn }) {
   const bowler = inn.bowling.find((b) => b.id === over?.bowler);
 
   let line;
-  if (game.result) line = game.result.text;
+  if (abandoned) line = 'Match abandoned, no result';
+  else if (game.result) line = game.result.text;
   else if (inn.complete) line = `Innings over. ${other.name} need ${inn.runs + 1} to win.`;
   else if (score.target) line = `Need ${score.runsNeeded} from ${score.ballsLeft} balls`;
   else line = `v ${other.name}, first innings`;

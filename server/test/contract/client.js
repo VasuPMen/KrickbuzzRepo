@@ -12,6 +12,7 @@ export function contractClient(base) {
   };
   let n = 0;
   return {
+    base,
     get: (path, token) => call('GET', path, { token }),
     post: (path, body, token) => call('POST', path, { body, token }),
     async fan(name = 'Test Fan') {

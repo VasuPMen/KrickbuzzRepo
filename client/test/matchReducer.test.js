@@ -42,4 +42,20 @@ describe('client scorecard', () => {
     expect(resumable(saved, { ...match, latestSeq: 5 })).toBe(false);
     expect(resumable(null, match)).toBe(false);
   });
+
+  it('takes back a ball, then accepts its replacement under the same seq', () => {
+    const before = matchReducer(loaded, { type: 'balls', balls: balls.slice(0, 9) });
+    const full = matchReducer(before, { type: 'balls', balls: balls.slice(9, 10) });
+    const undone = matchReducer(full, { type: 'undo', seq: 10 });
+    expect(undone.lastSeq).toBe(9);
+    expect(undone.game.innings).toEqual(before.game.innings);
+    expect(matchReducer(undone, { type: 'balls', balls: balls.slice(9, 10) }).game.innings).toEqual(full.game.innings);
+    expect(matchReducer(full, { type: 'undo', seq: 11 })).toBe(full);
+    const none = matchReducer(matchReducer(loaded, { type: 'balls', balls: balls.slice(0, 1) }), { type: 'undo', seq: 1 });
+    expect(none).toMatchObject({ lastSeq: 0, balls: [] });
+  });
+
+  it('does not resume a saved card from before an undo', () => {
+    expect(resumable({ match, balls: balls.slice(0, 20) }, { ...match, rev: 1 })).toBe(false);
+  });
 });

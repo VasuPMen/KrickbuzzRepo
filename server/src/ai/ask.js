@@ -1,6 +1,6 @@
-import { currentInnings, scoreOf } from '@krikbuzz/shared';
+import { currentInnings, scoreOf, wicketsAvailable } from '@krikbuzz/shared';
 import { battersOf, bowlersOf, boundaryCounts, buildFacts, byEconomy, byStrikeRate, describe, plural, teamName } from './facts.js';
-import { cleanLine, findUngrounded } from './guard.js';
+import { cleanLine, findUngrounded, namesIn } from './guard.js';
 import { locallyAbusive } from './moderation.js';
 
 export const REFUSAL = "I can't answer that from this match's data. Try asking about the score, a batter, a bowler, a partnership or an over.";
@@ -38,7 +38,7 @@ export async function askMatch(question, state, llm) {
       if (cited.length) {
         const text = cleanLine(reply.answer, 500);
         const source = cited.map((f) => f.text).join('\n');
-        if (text && !findUngrounded(text, source) && !locallyAbusive(text)) {
+        if (text && !findUngrounded(text, source, namesIn(state.teams)) && !locallyAbusive(text)) {
           return { answer: text, source: 'ai', facts: cited.map((f) => f.text) };
         }
         const verbatim = cited.slice(0, 3).map((f) => f.text);
@@ -55,9 +55,18 @@ export async function askMatch(question, state, llm) {
 /** Things our data cannot know, whatever else the question contains. */
 const OUT_OF_SCOPE = /\b(ever|history|career|all[- ]time|ipl|world cup|odi|test match|season|tournament|yesterday|tomorrow|last (?:year|week|match|game)|previous (?:match|game)|next (?:match|game|ball|over)|record|weather|rain|pitch|toss|captain|coach|umpire|crowd|age|old|born|salary|height|wife|girlfriend|married|predict|prediction|probability|chance|odds|bet|will|would|should|could|speed|fastest ball|kmph|km|metres|distance)\b/;
 
+/** Finds whoever the question names: by full name first, then by a part of it nobody else shares. */
+function named(q, list) {
+  const words = (name) => name.toLowerCase().replace(/[’']/g, '').match(/[\p{L}\p{M}\p{N}]+/gu) || [];
+  const asked = new Set(q.split(/[ .]+/));
+  const mentioned = (w) => w.length > 2 && (asked.has(w) || asked.has(`${w}s`));
+  return list.find((x) => ` ${q} `.includes(` ${words(x.name).join(' ')} `))
+    || list.find((x) => words(x.name).some((w) => mentioned(w) && list.every((y) => y === x || !words(y.name).includes(w))));
+}
+
 /** Answers the common questions without an LLM. Returns null when unsure: a refusal beats a guess. */
 export function matchQuestion(question, state) {
-  const q = question.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9. ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const q = question.toLowerCase().replace(/[’']/g, '').replace(/[^\p{L}\p{M}\p{N}. ]+/gu, ' ').replace(/\s+/g, ' ').trim();
   if (OUT_OF_SCOPE.test(q)) return null;
   const inn = currentInnings(state);
   if (!inn) return /\b(score|scorer|run|runs|wicket|wickets|batting|bowling|winning|won|over|overs)\b/.test(q) ? 'The match has not started, so there is no score yet.' : null;
@@ -65,13 +74,12 @@ export function matchQuestion(question, state) {
   const has = (re) => re.test(q);
   const batters = battersOf(state);
   const bowlers = bowlersOf(state);
-  const team = state.teams.find((t) => q.includes(t.name.toLowerCase()) || t.name.toLowerCase().split(' ').some((w) => new RegExp(`\\b${w}\\b`).test(q)));
+  const team = named(q, state.teams);
   const teamInnings = team && state.innings.find((i) => i.battingTeam === team.id);
   const target = teamInnings || inn;
 
   // --- one named player ---
-  const player = state.teams.flatMap((t) => t.players.map((p) => ({ ...p, team: t.name })))
-    .find((p) => q.includes(p.name.toLowerCase()) || p.name.toLowerCase().split(' ').some((w) => new RegExp(`\\b${w}s?\\b`).test(q)));
+  const player = named(q, state.teams.flatMap((t) => t.players.map((p) => ({ ...p, team: t.name }))));
   if (player) {
     const bat = batters.find((b) => b.id === player.id);
     const bowl = bowlers.find((b) => b.id === player.id);
@@ -130,6 +138,7 @@ export function matchQuestion(question, state) {
   // --- match situation ---
   if (has(/\b(won|winner|result|winning|ahead|need|needs|needed|required|target|chase|chasing)\b/)) {
     if (state.complete) return `The match is over: ${state.result.text}.`;
+    if (state.abandoned) return 'The match was abandoned, so there is no result.';
     if (inn.target !== null) return `${describe.innings(state, inn)} ${describe.chase(state, inn)}`;
     return `There is no result or target yet: it is still the first innings. ${describe.innings(state, inn)}`;
   }
@@ -145,7 +154,7 @@ export function matchQuestion(question, state) {
   if (has(/\bwho\b.*\bbowling\b/)) return `${inn.overs[inn.overs.length - 1].bowlerName} bowled the most recent over.`;
   if (has(/\b(left|remaining|remain)\b/)) {
     const left = state.oversPerInnings * 6 - inn.legalBalls;
-    return `${teamName(state, inn.battingTeam)} have ${plural(left, 'ball')} and ${plural(10 - inn.wickets, 'wicket')} left in this innings.`;
+    return `${teamName(state, inn.battingTeam)} have ${plural(left, 'ball')} and ${plural(wicketsAvailable(inn) - inn.wickets, 'wicket')} left in this innings.`;
   }
   if (has(/\b(score|run rate|runs|wickets|total|overs|summary|status|situation|whats happening)\b/)) {
     const s = scoreOf(target, state.oversPerInnings);

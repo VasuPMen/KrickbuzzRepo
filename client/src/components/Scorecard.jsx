@@ -1,8 +1,14 @@
+import { Squads } from './Squads.jsx';
 import { economy, formatOvers, runRate, strikeRate } from '@krikbuzz/shared';
 
 export function Scorecard({ game }) {
   if (!game.innings.length) {
-    return <div className="empty"><h2>No scorecard yet</h2><p>It fills in from the first ball.</p></div>;
+    return (
+      <>
+        <div className="empty"><h2>No scorecard yet</h2><p>It fills in from the first ball.</p></div>
+        <Squads teams={game.teams} />
+      </>
+    );
   }
   const team = (id) => game.teams.find((t) => t.id === id);
   return (

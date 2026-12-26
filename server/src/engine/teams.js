@@ -46,8 +46,8 @@ export const TEAMS = {
   },
 };
 
-export const SEED_MATCHES = [
-  { _id: 'demo', title: 'Mumbai Mavericks v Chennai Cyclones', venue: 'Marine Drive Oval, Mumbai', teams: ['MUM', 'CHE'], loop: true, running: true },
-  { _id: 'blr-kol', title: 'Bengaluru Blazers v Kolkata Comets', venue: 'Garden City Ground, Bengaluru', teams: ['BLR', 'KOL'], loop: false, running: false },
-  { _id: 'che-kol', title: 'Chennai Cyclones v Kolkata Comets', venue: 'Coromandel Park, Chennai', teams: ['CHE', 'KOL'], loop: false, running: false },
-];
+/** The only simulated match. The site does not list it; it exists so there is always a live feed to test. */
+export const DEMO_MATCH = { _id: 'demo', title: 'Mumbai Mavericks v Chennai Cyclones', venue: 'Marine Drive Oval, Mumbai', teams: ['MUM', 'CHE'], loop: true, running: true };
+
+/** An operator's match carries its own squads. */
+export const teamsOf = (match) => (match.manual ? match.squads : match.teams.map((id) => TEAMS[id]));

@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../lib/api.js';
+import { api, storage } from '../lib/api.js';
+import { useAuth } from '../lib/auth.jsx';
 import { useTitle } from '../lib/hooks.js';
 
 const STATUS = { live: 'Live', upcoming: 'Upcoming', completed: 'Finished', paused: 'Paused' };
 
 export function HomePage() {
-  useTitle('Matches | Krikbuzz Live');
+  useTitle('Krikbuzz Live');
+  const { user } = useAuth();
+  const operator = user?.role === 'admin';
+  const last = storage.get('kb:last');
   const [matches, setMatches] = useState(null);
   const [error, setError] = useState(null);
 
   const load = useCallback(() => api('/matches')
-    .then((res) => { setMatches(res.matches); setError(null); })
+    .then((res) => { setMatches(res.matches.filter((m) => m.manual)); setError(null); })
     .catch((err) => setError(err.message)), []);
 
   useEffect(() => {
@@ -22,16 +26,29 @@ export function HomePage() {
 
   return (
     <main id="main" className="page narrow home">
-      <h1>Matches</h1>
+      <div className="row">
+        <h1>Matches</h1>
+        {operator && <Link className="button" to="/operate/new">Create match</Link>}
+      </div>
       {!matches && !error && <div className="skeleton lines" role="status" aria-label="Loading matches" />}
       {error && (
         <p className="banner" role="alert">
           {error} <button type="button" className="link" onClick={load}>Try again</button>
-          {!matches && <> or open the <Link to="/match/demo">last scorecard you saw</Link>.</>}
+          {!matches && last && <> or open the <Link to={`/match/${last}`}>last scorecard you saw</Link>.</>}
         </p>
       )}
-      {matches?.length === 0 && <div className="empty"><h2>No matches today</h2><p>Check back soon.</p></div>}
-      <ul>{matches?.map((m) => <li key={m.id}><MatchCard match={m} /></li>)}</ul>
+      {matches?.length === 0 && (
+        <div className="empty">
+          <h2>No live match right now</h2>
+          <p>{operator ? 'Create a match and add the players. Fans will see it here straight away.' : 'Matches appear here as soon as they are set up. Check back soon.'}</p>
+        </div>
+      )}
+      <ul>{matches?.map((m) => (
+        <li key={m.id}>
+          <MatchCard match={m} />
+          {operator && <Link className="operate-link" to={`/operate/${m.id}`}>{m.status === 'completed' ? 'Manage match' : 'Score this match'}</Link>}
+        </li>
+      ))}</ul>
     </main>
   );
 }

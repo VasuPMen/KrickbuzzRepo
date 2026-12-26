@@ -1,6 +1,7 @@
 import {
-  applyBall, createInnings, currentInnings, overIndex, scoreOf, BALLS_PER_OVER,
+  createInnings, currentInnings, overIndex, BALLS_PER_OVER,
 } from '@krikbuzz/shared';
+import { completeBall } from './completeBall.js';
 
 const MAX_OVERS_PER_BOWLER = 4;
 
@@ -126,16 +127,7 @@ export function bowlBall(state, { seq, rng = Math.random, now = () => new Date()
   ball.runs = ball.batRuns + ball.extras;
   ball.label = `${over}.${ball.ball}`;
 
-  const next = applyBall(state, ball);
-  const after = currentInnings(next);
-  ball.score = scoreOf(after, state.oversPerInnings);
-  ball.overComplete = !after.overInProgress;
-  ball.inningsComplete = after.complete;
-  ball.matchComplete = next.complete;
-  ball.result = next.result ? next.result.text : null;
-  ball.ts = now().toISOString();
-
-  return { ball, state: next };
+  return completeBall(state, ball, now);
 }
 
 function chooseWicket({ rng, inn, striker, nonStriker, bowlTeam, bowler }) {

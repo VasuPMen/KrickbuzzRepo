@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest';
+import { createGame, currentInnings } from '@krikbuzz/shared';
+import { matchQuestion } from '../../src/ai/ask.js';
+import { completeBall } from '../../src/engine/completeBall.js';
+import { scoreBall } from '../../src/engine/scoreBall.js';
+import { readDetails, shortName } from '../../src/services/operator.js';
+
+const body = {
+  venue: 'School Ground, Pune',
+  oversPerInnings: 2,
+  teams: [
+    { name: 'Red Lions', players: ['Amit Rao', 'Bala K.', 'Chetan Joshi', "Dan O'Neil"] },
+    { name: 'Blue Kites', players: ['Esha Shah', 'Farid Ali', 'Gopal Das', 'Hari Om'] },
+  ],
+};
+const { squads } = readDetails(body);
+const [A, B, C, D] = squads[0].players.map((p) => p.id);
+const [E, F, G] = squads[1].players.map((p) => p.id);
+const fresh = () => createGame({ teams: squads, oversPerInnings: 2, manual: true });
+const play = (state, input) => completeBall(state, scoreBall(state, { battingFirst: 'RL', strikerId: A, nonStrikerId: B, bowlerId: E, ...input }));
+/** Score a list of entries, keeping whoever is at the crease in unless an entry says otherwise. */
+const run = (entries, state = fresh()) => entries.reduce((s, entry) => {
+  const inn = currentInnings(s);
+  const seats = inn && !inn.complete ? { strikerId: inn.striker, nonStrikerId: inn.nonStriker } : {};
+  return play(s, { ...seats, ...entry }).state;
+}, state);
+
+describe('match details', () => {
+  it('builds squads with short names', () => {
+    expect(squads.map((t) => t.id)).toEqual(['RL', 'BK']);
+    expect(shortName('Mumbai')).toBe('MUM');
+    expect(shortName('Kolkata Knight Riders')).toBe('KKR');
+  });
+
+  it.each([
+    [{ teams: [body.teams[0]] }, /two teams/],
+    [{ teams: [body.teams[0], body.teams[0]] }, /different names/],
+    [{ teams: [body.teams[0], { name: 'Royal Lads', players: ['X Y', 'Z W'] }] }, /different short/],
+    [{ teams: [body.teams[0], { name: 'Solo', players: ['Only One'] }] }, /2 to 11/],
+    [{ teams: [body.teams[0], { name: 'Twins', players: ['Ram', 'ram'] }] }, /twice/],
+    [{ teams: [body.teams[0], { name: '<b>Bold</b>', players: ['Ram', 'Sam'] }] }, /cannot be used/],
+    [{ oversPerInnings: 0 }, /Overs/],
+    [{ venue: '' }, /venue/],
+  ])('refuses %j', (change, message) => {
+    expect(() => readDetails({ ...body, ...change })).toThrow(message);
+  });
+});
+
+describe('scoring by hand', () => {
+  it('uses the chosen openers and lists batters in the order they came in', () => {
+    const s = run([{ strikerId: C, nonStrikerId: A, runs: 1 }, { wicket: { kind: 'bowled' } }, { strikerId: D, nonStrikerId: C, runs: 4 }]);
+    const inn = currentInnings(s);
+    expect(inn.batting.map((b) => [b.id, b.status, b.runs])).toEqual([[C, 'batting', 1], [A, 'out', 0], [D, 'batting', 4], [B, 'yet', 0]]);
+    expect(inn.runs).toBe(5);
+    expect(inn.wickets).toBe(1);
+  });
+
+  it('leaves the end empty after a wicket until the next batter is chosen', () => {
+    const inn = currentInnings(run([{ wicket: { kind: 'caught', fielderId: F } }]));
+    expect([inn.striker, inn.nonStriker]).toEqual([null, B]);
+    expect(inn.batting[0].dismissal).toBe('c Farid Ali b Esha Shah');
+  });
+
+  it('adds the penalty run and strike changes for extras', () => {
+    const wide = play(fresh(), { extra: 'wide', runs: 1 });
+    expect(wide.ball).toMatchObject({ runs: 2, extras: 2, batRuns: 0, legal: false, extraType: 'wide' });
+    expect(currentInnings(wide.state).striker).toBe(B);
+    expect(play(fresh(), { extra: 'noball', runs: 6 }).ball).toMatchObject({ runs: 7, extras: 1, batRuns: 6, boundary: 6 });
+    expect(play(fresh(), { extra: 'legbye', runs: 2 }).ball).toMatchObject({ runs: 2, batRuns: 0, legal: true });
+  });
+
+  it('is all out one wicket short of the squad, and names the margin from it', () => {
+    let s = run([{ wicket: { kind: 'lbw' } }, { strikerId: C, wicket: { kind: 'bowled' } }, { strikerId: D, runs: 2 }, { wicket: { kind: 'bowled' } }]);
+    expect(currentInnings(s)).toMatchObject({ complete: true, wickets: 3, runs: 2 });
+    s = run([{ strikerId: E, nonStrikerId: F, bowlerId: A, runs: 4 }], s);
+    expect(s.result.text).toBe('Blue Kites won by 3 wickets');
+    expect(() => play(s, {})).toThrow(/over/);
+  });
+
+  it('credits a run out to nobody and keeps completed runs', () => {
+    const s = run([{ runs: 1, wicket: { kind: 'run out', playerOutId: B, fielderId: G } }]);
+    const inn = currentInnings(s);
+    expect(inn).toMatchObject({ runs: 1, wickets: 1 });
+    expect(inn.bowling[0].wickets).toBe(0);
+    expect(inn.batting.find((b) => b.id === B).status).toBe('out');
+  });
+
+  const over = Array(6).fill({ runs: 0 });
+  it.each([
+    ['same batter twice', [], { nonStrikerId: A }, /different batters/],
+    ['a fielder batting', [], { strikerId: E }, /on strike/],
+    ['a batter bowling', [], { bowlerId: B }, /bowler/],
+    ['swapping out a batter who is in', [{ runs: 0 }], { strikerId: C }, /must stay in/],
+    ['a dismissed batter returning', [{ wicket: { kind: 'bowled' } }], { strikerId: A }, /already out/],
+    ['changing bowler mid-over', [{ runs: 0 }], { bowlerId: F }, /finish the over/],
+    ['two overs in a row', over, {}, /two overs in a row/],
+    ['bowled off a no-ball', [], { extra: 'noball', wicket: { kind: 'bowled' } }, /run out/],
+    ['bowled off a wide', [], { extra: 'wide', wicket: { kind: 'bowled' } }, /off a wide/],
+    ['caught on a free hit', [{ extra: 'noball' }], { wicket: { kind: 'caught', fielderId: F } }, /free hit/],
+    ['caught with no fielder', [], { wicket: { kind: 'caught' } }, /fielder/],
+    ['runs with a catch', [], { runs: 2, wicket: { kind: 'caught', fielderId: F } }, /run out/],
+    ['seven runs', [], { runs: 7 }, /0 to 6/],
+    ['a bye of nothing', [], { extra: 'bye' }, /at least 1/],
+  ])('refuses %s', (_, before, input, message) => {
+    const s = run(before);
+    const inn = currentInnings(s);
+    const seats = inn ? { strikerId: inn.striker ?? C, nonStrikerId: inn.nonStriker } : {};
+    expect(() => play(s, { ...seats, ...input })).toThrow(message);
+  });
+});
+
+describe('questions about hand-entered names', () => {
+  it('finds players and copes with punctuation', () => {
+    const s = run([{ runs: 4 }, { runs: 1 }]);
+    expect(matchQuestion('how many runs did Amit make?', s)).toMatch(/Amit Rao .* 5 runs/);
+    expect(matchQuestion("How many runs has Dan O'Neil scored", s)).toMatch(/has not batted/);
+    expect(matchQuestion('what is the score of red lions', s)).toMatch(/5\/0/);
+    const odd = createGame({ teams: [{ ...squads[0], players: [{ id: A, name: 'A. (c' }, { id: B, name: 'S K' }] }, squads[1]], oversPerInnings: 2, manual: true });
+    expect(matchQuestion('who is a top scorer', odd)).toMatch(/not started/);
+  });
+});
