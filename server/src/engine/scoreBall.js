@@ -8,12 +8,10 @@ const bad = (code, message) => { throw new HttpError(400, code, message); };
 const pub = (p) => ({ id: p.id, name: p.name });
 
 /**
- * Turn what the operator entered into a delivery, or refuse it if cricket does not allow it.
- *
- * input: { strikerId, nonStrikerId, bowlerId, runs, extra, wicket: { kind, playerOutId, fielderId } }
- * `runs` is what the batters ran or hit. The one-run penalty for a wide or no-ball is added here.
+ * Check the players chosen for the next ball against the state of the match.
+ * With `partial`, the operator is still choosing, so anyone may be missing.
  */
-export function scoreBall(state, { battingFirst, ...input }) {
+export function readLineUp(state, { battingFirst, strikerId, nonStrikerId, bowlerId }, { partial = false } = {}) {
   if (state.complete) throw new HttpError(409, 'MATCH_OVER', 'This match is over.');
   let inn = currentInnings(state);
   if (inn?.complete) inn = null;
@@ -21,22 +19,36 @@ export function scoreBall(state, { battingFirst, ...input }) {
   const battingId = inn?.battingTeam ?? (number === 1 ? battingFirst : state.innings[0].bowlingTeam);
   const batting = state.teams.find((t) => t.id === battingId);
   const bowling = state.teams.find((t) => t.id !== battingId);
+  const choose = (team, id, code, message) => {
+    if (partial && !id) return null;
+    return team.players.find((p) => p.id === id) || bad(code, message);
+  };
 
-  // --- who is involved ---
-  const striker = batting.players.find((p) => p.id === input.strikerId) || bad('BAD_BATTER', 'Choose the batter on strike.');
-  const nonStriker = batting.players.find((p) => p.id === input.nonStrikerId) || bad('BAD_BATTER', "Choose the batter at the other end.");
-  if (striker === nonStriker) bad('BAD_BATTER', 'Choose two different batters.');
-  const pair = [striker.id, nonStriker.id];
+  const striker = choose(batting, strikerId, 'BAD_BATTER', 'Choose the batter on strike.');
+  const nonStriker = choose(batting, nonStrikerId, 'BAD_BATTER', 'Choose the batter at the other end.');
+  if (striker && striker === nonStriker) bad('BAD_BATTER', 'Choose two different batters.');
   if (inn) {
+    const pair = [striker, nonStriker].filter(Boolean).map((p) => p.id);
     const atCrease = [inn.striker, inn.nonStriker].filter(Boolean);
     if (!atCrease.every((id) => pair.includes(id))) bad('BAD_BATTER', 'A batter who is not out must stay in.');
     for (const id of pair) {
       if (!atCrease.includes(id) && inn.batting.find((b) => b.id === id).status !== 'yet') bad('BAD_BATTER', 'That batter is already out.');
     }
   }
-  const bowler = bowling.players.find((p) => p.id === input.bowlerId) || bad('BAD_BOWLER', 'Choose the bowler.');
-  if (inn?.overInProgress && inn.overs.at(-1).bowler !== bowler.id) bad('BAD_BOWLER', 'The same bowler has to finish the over.');
-  if (inn && !inn.overInProgress && inn.lastBowler === bowler.id) bad('BAD_BOWLER', 'A bowler cannot bowl two overs in a row.');
+  const bowler = choose(bowling, bowlerId, 'BAD_BOWLER', 'Choose the bowler.');
+  if (bowler && inn?.overInProgress && inn.overs.at(-1).bowler !== bowler.id) bad('BAD_BOWLER', 'The same bowler has to finish the over.');
+  if (bowler && inn && !inn.overInProgress && inn.lastBowler === bowler.id) bad('BAD_BOWLER', 'A bowler cannot bowl two overs in a row.');
+  return { inn, number, batting, bowling, striker, nonStriker, bowler };
+}
+
+/**
+ * Turn what the operator entered into a delivery, or refuse it if cricket does not allow it.
+ *
+ * input: { strikerId, nonStrikerId, bowlerId, runs, extra, wicket: { kind, playerOutId, fielderId } }
+ * `runs` is what the batters ran or hit. The one-run penalty for a wide or no-ball is added here.
+ */
+export function scoreBall(state, input) {
+  const { inn, number, batting, bowling, striker, nonStriker, bowler } = readLineUp(state, input);
 
   // --- runs ---
   const { runs = 0, extra = null, wicket = null } = input;

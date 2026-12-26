@@ -81,7 +81,7 @@ export function useMatch(matchId, on) {
       socket.on('connect', () => { caughtUp = 0; });
       socket.on('balls', (balls) => { caughtUp += receive(balls); });
       socket.on('ball', (ball) => receive([ball]));
-      socket.on('ready', ({ latestSeq, viewers, rev: serverRev = 0 }) => {
+      socket.on('ready', ({ latestSeq, viewers, rev: serverRev = 0, lineup = null }) => {
         if (latestSeq < lastSeq.current || serverRev !== rev.current) {
           // A ball we hold was taken back while we were away, or the server's data was reset. Start again.
           storage.remove(cacheKey(matchId));
@@ -90,6 +90,7 @@ export function useMatch(matchId, on) {
         }
         setConnection('live');
         dispatch({ type: 'live', viewers });
+        dispatch({ type: 'lineup', lineup });
         handlers.current.resync?.({ reconnected: hasBeenLive, missed: hasBeenLive ? caughtUp : 0 });
         hasBeenLive = true;
         setTimeout(fillCommentary, 500);
@@ -104,6 +105,7 @@ export function useMatch(matchId, on) {
         dispatch({ type: 'undo', seq });
         handlers.current.undo?.();
       });
+      socket.on('lineup', ({ lineup }) => dispatch({ type: 'lineup', lineup }));
       socket.on('match_updated', () => {
         api(`/matches/${encodeURIComponent(matchId)}`)
           .then(({ match }) => { if (!cancelled) dispatch({ type: 'refreshed', match }); })

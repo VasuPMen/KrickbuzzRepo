@@ -1,4 +1,5 @@
 import { Server } from 'socket.io';
+import { currentLineUp } from '../services/operator.js';
 import { parseSince } from './wsServer.js';
 
 const roomName = (matchId) => `match:${matchId}`;
@@ -44,6 +45,7 @@ export function createSocketIo(httpServer, hub) {
       socket.emit('ready', {
         latestSeq: room.lastSeq,
         rev: room.rev,
+        lineup: currentLineUp(room),
         gameStartSeq: room.gameStartSeq,
         viewers: Math.max(1, hub.viewers(matchId)),
       });

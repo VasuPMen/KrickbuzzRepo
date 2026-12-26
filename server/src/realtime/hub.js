@@ -100,6 +100,14 @@ export class Hub {
       this.enqueue(event.matchId, (room) => this.undo(room, event));
       return;
     }
+    if (event.type === 'lineup') {
+      if (!this.rooms.has(event.matchId)) return;
+      this.enqueue(event.matchId, (room) => {
+        room.match = { ...room.match, lineup: event.lineup };
+        this.broadcast(room, event);
+      });
+      return;
+    }
     if (event.type === 'match_updated') {
       this.enqueue(event.matchId, (room) => this.refresh(room, event));
       return;

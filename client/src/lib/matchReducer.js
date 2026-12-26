@@ -71,10 +71,11 @@ export function matchReducer(state, action) {
     case 'undo': { // the operator took back a ball
       const balls = state.balls.filter((b) => b.seq < action.seq);
       if (balls.length === state.balls.length) return state;
-      return addBalls({ ...state, game: freshGame(state.match, state.game.game), balls: [], lastSeq: action.seq - 1 - balls.length }, balls);
+      return addBalls({ ...state, match: { ...state.match, lineup: null }, game: freshGame(state.match, state.game.game), balls: [], lastSeq: action.seq - 1 - balls.length }, balls);
     }
     case 'balls': return addBalls(state, action.balls);
     case 'commentary': return addCommentary(state, action.lines);
+    case 'lineup': return { ...state, match: { ...state.match, lineup: action.lineup } };
     case 'viewers': return { ...state, viewers: action.count };
     case 'live': return { ...state, fromCache: false, viewers: action.viewers ?? state.viewers };
     case 'status': return { ...state, match: { ...state.match, status: action.status } };

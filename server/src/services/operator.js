@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { applyBall, createGame, nextOpenOver } from '@krikbuzz/shared';
 import { completeBall } from '../engine/completeBall.js';
-import { scoreBall } from '../engine/scoreBall.js';
+import { readLineUp, scoreBall } from '../engine/scoreBall.js';
 import { teamsOf } from '../engine/teams.js';
 import { HttpError } from '../errors.js';
 import { Ball, ChatMessage, InningsSummary, Match, Prediction, PushSubscription } from '../models.js';
@@ -55,6 +55,12 @@ export function readDetails({ teams, venue, oversPerInnings }) {
     squads,
   };
 }
+
+/** The operator's choice for the next ball, unless a ball or an undo has overtaken it. */
+export const currentLineUp = ({ match, lastSeq, rev }) => {
+  const { lineup, running } = match;
+  return running && lineup && lineup.after === lastSeq && lineup.rev === rev ? lineup : null;
+};
 
 /** Matches scored by a person. Every number fans see here comes from a ball the operator entered. */
 export class Operator {
@@ -135,6 +141,24 @@ export class Operator {
       await Match.updateOne({ _id: matchId }, { $set: { toss: { winner: tossWinner, decision }, battingFirst, running: true } });
       this.changed(matchId);
     });
+  }
+
+  /**
+   * Show fans the next batter or bowler as soon as they are chosen. Needs no lock: a choice names
+   * the ball it follows, so one that arrives late is simply out of date.
+   */
+  async lineUp(matchId, { after, strikerId, nonStrikerId, bowlerId }) {
+    const match = await Match.findById(matchId).lean();
+    if (!match?.manual) conflict('NOT_MANUAL', 'This match is not scored by an operator.');
+    if (!match.running) conflict('NOT_LIVE', 'Start the match before scoring.');
+    const state = await this.state(match);
+    if (after !== state.lastSeq) conflict('OUT_OF_DATE', 'The score has moved on.');
+    const { batting, striker, nonStriker, bowler } = readLineUp(state, { battingFirst: match.battingFirst, strikerId, nonStrikerId, bowlerId }, { partial: true });
+    const lineup = {
+      after, rev: match.rev, battingTeam: batting.id, strikerId: striker?.id ?? null, nonStrikerId: nonStriker?.id ?? null, bowlerId: bowler?.id ?? null,
+    };
+    await Match.updateOne({ _id: matchId, rev: match.rev }, { $set: { lineup } });
+    this.bus.publish({ type: 'lineup', matchId, lineup });
   }
 
   /** `after` is the last ball the operator had on screen, so a double tap cannot score twice. */

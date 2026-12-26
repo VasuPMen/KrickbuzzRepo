@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { currentInnings, formatOvers } from '@krikbuzz/shared';
+import { currentInnings, formatOvers, previewLineUp } from '@krikbuzz/shared';
 import { AdminPanel } from '../components/AdminPanel.jsx';
 import { Ask } from '../components/Ask.jsx';
 import { Chat, mergeMessages } from '../components/Chat.jsx';
@@ -80,7 +80,9 @@ function MatchCentre({ id }) {
   }, [live.match, statusOverride]);
   useEffect(() => setStatusOverride(null), [live.match]);
 
-  const inn = game && currentInnings(game);
+  // The board and scorecard include a batter or bowler from the moment the operator picks them.
+  const view = useMemo(() => game && previewLineUp(game, live.match?.lineup), [game, live.match?.lineup]);
+  const inn = view && currentInnings(view);
   const shortScore = inn ? `${inn.battingTeam} ${inn.runs}/${inn.wickets} (${formatOvers(inn.legalBalls)})` : null;
   useTitle(shortScore ? `${shortScore} | Krikbuzz Live` : 'Krikbuzz Live');
 
@@ -125,7 +127,7 @@ function MatchCentre({ id }) {
       <div className={`mini-score ${boardGone && shortScore ? 'show' : ''}`} aria-hidden="true">{shortScore}</div>
       <Announcer balls={balls} />
       <div className="col-main">
-        <Scoreboard ref={boardRef} match={match} game={game} connection={connection} viewers={viewers} compact={!wide && tab !== 'live'}>
+        <Scoreboard ref={boardRef} match={match} game={view} connection={connection} viewers={viewers} compact={!wide && tab !== 'live'}>
           <WicketAlerts matchId={id} notify={notify} />
         </Scoreboard>
         {loadBefore && (
@@ -138,7 +140,7 @@ function MatchCentre({ id }) {
         {user?.role === 'admin' && !match.manual && <AdminPanel matchId={id} status={match.status} onChanged={setStatusOverride} notify={notify} />}
         {wide && <Tabs label="Match" tabs={MAIN} active={main} onChange={setMain} />}
         <Panel id="live" active={showing('live')}><Feed balls={balls} game={game} summaries={summaries} status={match.status} /></Panel>
-        <Panel id="card" active={showing('card')}><Scorecard game={game} /></Panel>
+        <Panel id="card" active={showing('card')}><Scorecard game={view} /></Panel>
       </div>
       <div className="col-side">
         {wide && <Tabs label="Take part" tabs={withBadge(SIDE)} active={side} onChange={setSide} />}

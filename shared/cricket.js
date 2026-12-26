@@ -116,7 +116,7 @@ export function applyBall(prev, ball) {
     state.innings[state.innings.length - 1] = inn;
   }
 
-  if (state.manual) seatBatters(inn, ball);
+  if (state.manual) seatBatters(inn, ball.striker.id, ball.nonStriker.id);
 
   const overNo = overIndex(inn);
   if (!inn.overInProgress) {
@@ -147,7 +147,7 @@ export function applyBall(prev, ball) {
   // --- bowler: byes and leg-byes are not the bowler's fault ---
   let bowler = inn.bowling.find((b) => b.id === ball.bowler.id);
   if (!bowler) {
-    bowler = { id: ball.bowler.id, name: ball.bowler.name, balls: 0, runs: 0, wickets: 0, maidens: 0, dots: 0, wides: 0, noballs: 0 };
+    bowler = newBowler(ball.bowler);
     inn.bowling.push(bowler);
   }
   const conceded = ball.batRuns + (ball.extraType === 'wide' || ball.extraType === 'noball' ? ball.extras : 0);
@@ -241,8 +241,8 @@ function cloneInnings(inn) {
 export const wicketsAvailable = (inn) => inn.batting.length - 1;
 
 /** The ball says who faced it. Anyone new comes in now, and the list stays in order of arrival. */
-function seatBatters(inn, ball) {
-  for (const { id } of [ball.striker, ball.nonStriker]) {
+function seatBatters(inn, strikerId, nonStrikerId) {
+  for (const id of [strikerId, nonStrikerId].filter(Boolean)) {
     const from = inn.batting.findIndex((b) => b.id === id);
     if (inn.batting[from].status !== 'yet') continue;
     const [batter] = inn.batting.splice(from, 1);
@@ -250,9 +250,39 @@ function seatBatters(inn, ball) {
     inn.batting.splice(inn.nextIn, 0, batter);
     inn.nextIn += 1;
   }
-  inn.striker = ball.striker.id;
-  inn.nonStriker = ball.nonStriker.id;
+  inn.striker = strikerId;
+  inn.nonStriker = nonStrikerId;
 }
+
+/**
+ * The scorecard with the players the operator has just chosen already in place, on nought, before
+ * the next ball. For display only: the choice counts for nothing once another ball is stored.
+ *
+ * lineup: { after, battingTeam, strikerId, nonStrikerId, bowlerId }; any of the players may be null.
+ */
+export function previewLineUp(state, lineup) {
+  if (!state.manual || state.complete || !lineup || lineup.after !== state.lastSeq) return state;
+  const innings = state.innings.slice();
+  let inn = currentInnings(state);
+  if (inn && !inn.complete) {
+    inn = cloneInnings(inn);
+    innings[innings.length - 1] = inn;
+  } else {
+    const batting = state.teams.find((t) => t.id === lineup.battingTeam);
+    inn = createInnings(innings.length + 1, batting, otherTeam(state, batting.id), inn ? inn.runs + 1 : null, true);
+    innings.push(inn);
+  }
+  seatBatters(inn, lineup.strikerId, lineup.nonStrikerId);
+  if (lineup.bowlerId) {
+    inn.nextBowler = lineup.bowlerId;
+    if (!inn.bowling.some((b) => b.id === lineup.bowlerId)) {
+      inn.bowling.push(newBowler(otherTeam(state, inn.battingTeam).players.find((p) => p.id === lineup.bowlerId)));
+    }
+  }
+  return { ...state, innings };
+}
+
+const newBowler = ({ id, name }) => ({ id, name, balls: 0, runs: 0, wickets: 0, maidens: 0, dots: 0, wides: 0, noballs: 0 });
 
 function swapStrike(inn) {
   [inn.striker, inn.nonStriker] = [inn.nonStriker, inn.striker];

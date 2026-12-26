@@ -1,6 +1,6 @@
 import { once } from 'node:events';
 import { Router } from 'express';
-import { currentInnings, scoreOf } from '@krikbuzz/shared';
+import { currentInnings, previewLineUp, scoreOf } from '@krikbuzz/shared';
 import { askMatch } from '../ai/ask.js';
 import { moderate } from '../ai/moderation.js';
 import { FORCED_EVENTS } from '../engine/bowlBall.js';
@@ -9,6 +9,7 @@ import { HttpError } from '../errors.js';
 import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js';
 import { Ball, ChatMessage, InningsSummary, Match } from '../models.js';
 import { leaderboard, myPredictions, placePrediction } from '../services/predictions.js';
+import { currentLineUp } from '../services/operator.js';
 import { subscribe, unsubscribe } from '../services/push.js';
 import { MAX_INTERVAL_MS } from '../services/simulator.js';
 
@@ -45,6 +46,7 @@ export function matchRoutes({ hub, bus, limiter, llm, activity, operator }) {
       battingFirst: match.battingFirst,
       abandoned: match.abandoned === true,
       rev: room.rev,
+      lineup: currentLineUp({ match, lastSeq: room.lastSeq, rev: room.rev }),
       result: match.abandoned ? 'Match abandoned, no result' : room.state.result?.text || null,
       latestSeq: room.lastSeq,
       gameStartSeq: room.gameStartSeq,
@@ -89,6 +91,10 @@ export function matchRoutes({ hub, bus, limiter, llm, activity, operator }) {
   router.post('/:id/start', ...admin, async (req, res) => {
     await operator.start(req.params.id, req.body);
     await showMatch(res, req.params.id);
+  });
+  router.post('/:id/lineup', ...admin, async (req, res) => {
+    await operator.lineUp(req.params.id, req.body);
+    res.json({ ok: true });
   });
   router.post('/:id/score', ...admin, async (req, res) => {
     const ball = await operator.score(req.params.id, req.body);
@@ -187,7 +193,11 @@ export function matchRoutes({ hub, bus, limiter, llm, activity, operator }) {
       res.set('Retry-After', String(Math.ceil(slot.retryAfterMs / 1000)));
       throw new HttpError(429, 'RATE_LIMITED', 'That is a lot of questions. Wait a moment and ask again.');
     }
-    res.json(await askMatch(question, { ...req.room.state, abandoned: req.room.match.abandoned }, llm));
+    const { state, match } = req.room;
+    // A batter who has just walked in is at the crease, even before facing a ball.
+    const lineup = currentInnings(state)?.complete === false ? currentLineUp(req.room) : null;
+    const now = previewLineUp(state, lineup && { ...lineup, bowlerId: null });
+    res.json(await askMatch(question, { ...now, abandoned: match.abandoned }, llm));
   });
 
   router.get('/:id/summaries', async (req, res) => {

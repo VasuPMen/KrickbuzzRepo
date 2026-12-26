@@ -28,6 +28,7 @@ export const Match = model('Match', new Schema({
   squads: { type: Mixed, default: null }, // [{ id, name, short, players: [{ id, name }] }]
   toss: { type: Mixed, default: null }, // { winner, decision }
   battingFirst: { type: String, default: null },
+  lineup: { type: Mixed, default: null }, // who the operator has chosen for the ball after `after`
   abandoned: { type: Boolean, default: false },
   rev: { type: Number, default: 0 }, // goes up with every undo, so a fan who missed one can tell
   intervalMs: { type: Number, default: null },

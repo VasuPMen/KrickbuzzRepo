@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { previewLineUp } from '@krikbuzz/shared';
 import { AdminOnly } from '../components/AdminOnly.jsx';
 import { Scoreboard } from '../components/Scoreboard.jsx';
 import { Scorecard } from '../components/Scorecard.jsx';
@@ -44,6 +45,7 @@ function Operate({ id }) {
   }
 
   const online = connection === 'live';
+  const view = previewLineUp(game, match.lineup);
   const act = async (path, body, method = 'POST') => {
     setBusy(true);
     try {
@@ -60,7 +62,7 @@ function Operate({ id }) {
 
   return (
     <main id="main" className="page operate">
-      <Scoreboard match={match} game={game} connection={connection} viewers={viewers}>
+      <Scoreboard match={match} game={view} connection={connection} viewers={viewers}>
         <Link className="board-link" to={`/match/${id}`}>See what fans see</Link>
       </Scoreboard>
       {match.status === 'upcoming' && <Toss match={match} disabled={!online || busy} onStart={(body) => act('/start', body)} />}
@@ -71,7 +73,7 @@ function Operate({ id }) {
           {!match.abandoned && <UndoLast last={game.lastBall} disabled={!online || busy} onUndo={() => act('/undo', { seq: game.lastSeq })} />}
         </section>
       )}
-      {game.innings.length ? <Scorecard game={game} /> : <Squads teams={match.teams} />}
+      {view.innings.length ? <Scorecard game={view} /> : <Squads teams={match.teams} />}
       <div className="actions manage">
         {match.status === 'upcoming' && <Link className="button ghost" to={`/operate/${id}/edit`}>Edit teams and details</Link>}
         {match.status === 'live' && <button type="button" className="button ghost" onClick={() => setConfirming('end')}>End without a result</button>}

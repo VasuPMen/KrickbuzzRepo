@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGame, currentInnings } from '@krikbuzz/shared';
+import { createGame, currentInnings, previewLineUp } from '@krikbuzz/shared';
 import { matchQuestion } from '../../src/ai/ask.js';
 import { completeBall } from '../../src/engine/completeBall.js';
 import { scoreBall } from '../../src/engine/scoreBall.js';
@@ -106,6 +106,37 @@ describe('scoring by hand', () => {
     const inn = currentInnings(s);
     const seats = inn ? { strikerId: inn.striker ?? C, nonStrikerId: inn.nonStriker } : {};
     expect(() => play(s, { ...seats, ...input })).toThrow(message);
+  });
+});
+
+describe('players chosen before the next ball', () => {
+  const chosen = (s, players) => previewLineUp(s, { after: s.lastSeq, battingTeam: 'RL', strikerId: null, nonStrikerId: null, bowlerId: null, ...players });
+
+  it('puts a new batter in on nought, without touching the real scorecard', () => {
+    const s = run([{ runs: 4 }, { wicket: { kind: 'bowled' } }]);
+    const inn = currentInnings(chosen(s, { strikerId: C, nonStrikerId: B }));
+    expect(inn.batting.find((b) => b.id === C)).toMatchObject({ status: 'batting', runs: 0, balls: 0 });
+    expect([inn.striker, inn.nonStriker, inn.runs, inn.wickets]).toEqual([C, B, 4, 1]);
+    expect(currentInnings(s).batting.find((b) => b.id === C).status).toBe('yet');
+  });
+
+  it('shows a new bowler on 0/0, and keeps the figures of one who has bowled', () => {
+    const s = run(Array(6).fill({ runs: 1 }));
+    const inn = currentInnings(chosen(s, { strikerId: A, nonStrikerId: B, bowlerId: F }));
+    expect(inn.nextBowler).toBe(F);
+    expect(inn.bowling.map((b) => [b.id, b.runs, b.balls])).toEqual([[E, 6, 6], [F, 0, 0]]);
+  });
+
+  it('opens the innings with the openers, first or second', () => {
+    expect(currentInnings(chosen(fresh(), { strikerId: B }))).toMatchObject({ number: 1, runs: 0, striker: B, nonStriker: null });
+    const s = run([{ runs: 2 }, { wicket: { kind: 'lbw' } }, { strikerId: C, wicket: { kind: 'lbw' } }, { strikerId: D, wicket: { kind: 'lbw' } }]);
+    expect(currentInnings(chosen(s, { battingTeam: 'BK', strikerId: E }))).toMatchObject({ number: 2, target: 3, striker: E });
+  });
+
+  it('is dropped once another ball is stored', () => {
+    const s = run([{ runs: 0 }]);
+    expect(previewLineUp(s, { after: 0, strikerId: C })).toBe(s);
+    expect(previewLineUp(s, null)).toBe(s);
   });
 });
 

@@ -49,7 +49,7 @@ function Innings({ game, inn, abandoned }) {
   const over = inn.overs[inn.overs.length - 1];
   const atCrease = [inn.striker, inn.nonStriker].map((id) => inn.batting.find((b) => b.id === id)).filter(Boolean)
     .sort((a, b) => inn.batting.indexOf(a) - inn.batting.indexOf(b));
-  const bowler = inn.bowling.find((b) => b.id === over?.bowler);
+  const bowler = inn.bowling.find((b) => b.id === (inn.nextBowler ?? over?.bowler));
 
   let line;
   if (abandoned) line = 'Match abandoned, no result';
@@ -85,7 +85,7 @@ function Innings({ game, inn, abandoned }) {
               </li>
             ))}
           </ul>
-          {bowler && (
+          {bowler && !(inn.nextBowler === undefined && !inn.overInProgress && game.manual) && (
             <p className="bowler">
               <span>{bowler.name}</span>
               <b>{bowler.wickets}/{bowler.runs}</b> <small>({formatOvers(bowler.balls)})</small>

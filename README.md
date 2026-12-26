@@ -73,6 +73,7 @@ All bodies are JSON. Errors look like `{ "error": { "code": "OVER_LOCKED", "mess
 | `POST /api/matches/:id/simulate` | Admin. `{action: "start" \| "stop" \| "speed" \| "ball", event?, intervalMs?}` |
 | `POST /api/matches`, `PUT /api/matches/:id` | Admin. Create a match, or edit it before the toss: `{teams: [{name, short?, players: ["..."]}, ...], venue, oversPerInnings}` |
 | `POST /api/matches/:id/start` | Admin. `{tossWinner, decision: "bat" \| "bowl"}` |
+| `POST /api/matches/:id/lineup` | Admin. `{after, strikerId?, nonStrikerId?, bowlerId?}`. Shows fans the players chosen for the next ball before it is bowled |
 | `POST /api/matches/:id/score` | Admin. `{after, strikerId, nonStrikerId, bowlerId, runs, extra?, wicket?: {kind, playerOutId?, fielderId?}}`. `after` is the last seq seen, so a double tap scores once |
 | `POST /api/matches/:id/undo` | Admin. `{seq}` of the last ball. Fans get `{type: "undo", seq, rev}`, and the corrected ball reuses that seq |
 | `POST /api/matches/:id/end`, `DELETE /api/matches/:id` | Admin. Abandon without a result, or delete |

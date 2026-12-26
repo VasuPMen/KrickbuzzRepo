@@ -86,6 +86,34 @@ describe('a hand-scored match', () => {
     expect((await get(id)).latestSeq).toBe(1);
   });
 
+  it('shows a new batter and bowler as soon as they are chosen', async () => {
+    const { id } = await create({ oversPerInnings: 2 });
+    const choose = (body, token = admin) => api.post(`/api/matches/${id}/lineup`, body, token);
+    expect((await choose({ after: 0 })).status).toBe(409); // not started
+    await start(id);
+    expect((await choose({ after: 0 }, (await api.fan()).token)).status).toBe(403);
+    expect((await choose({ after: 0, strikerId: '1-3' })).status).toBe(200);
+    expect((await get(id)).lineup).toMatchObject({ after: 0, strikerId: '1-3', nonStrikerId: null });
+
+    await score(id, { wicket: { kind: 'bowled' } });
+    expect((await get(id)).lineup).toBeNull(); // the earlier choice is spent
+    const feed = api.feed(`matchId=${id}`);
+    await feed.until((f) => f.messages.some((m) => m.type === 'ready'));
+    expect((await choose({ after: 1, strikerId: '1-1', nonStrikerId: '1-2' })).status).toBe(400); // already out
+    expect((await choose({ after: 0, strikerId: '1-4', nonStrikerId: '1-2' })).status).toBe(409); // late
+    expect((await choose({ after: 1, strikerId: '1-4', nonStrikerId: '1-2' })).status).toBe(200);
+    const seen = await feed.until((f) => f.messages.find((m) => m.type === 'lineup'));
+    expect(seen.lineup).toMatchObject({ after: 1, strikerId: '1-4', nonStrikerId: '1-2' });
+    expect(feed.balls).toHaveLength(0);
+    feed.close();
+    expect((await get(id)).score).toMatchObject({ runs: 0, wickets: 1, overs: '0.1' });
+    expect((await api.post(`/api/matches/${id}/ask`, { question: 'who is at the crease?' })).body.answer).toMatch(/Dman Test on 0 off 0/);
+
+    await api.post(`/api/matches/${id}/undo`, { seq: 1 }, admin);
+    await score(id, { runs: 0 });
+    expect((await get(id)).lineup).toBeNull(); // must not come back when its seq is reused
+  });
+
   it('undoes a ball everywhere, and scores its over and predictions again', async () => {
     const { id } = await create({ oversPerInnings: 2 });
     const fan = await api.fan('Predictor');

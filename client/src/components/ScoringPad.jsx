@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ballLabel, currentInnings, formatOvers } from '@krikbuzz/shared';
 import { api } from '../lib/api.js';
 
@@ -38,12 +38,27 @@ export function ScoringPad({ match, game, online, notify }) {
 
   // After every ball or undo, start from what the scorecard now says.
   useEffect(() => {
-    setEnds({ striker: inn?.striker || '', nonStriker: inn?.nonStriker || '' });
-    setBowlerId(inn?.overInProgress ? inn.overs[inn.overs.length - 1].bowler : '');
+    // Choices already made for this ball survive a page reload.
+    const chosen = match.lineup?.after === game.lastSeq ? match.lineup : null;
+    setEnds({ striker: chosen?.strikerId || inn?.striker || '', nonStriker: chosen?.nonStrikerId || inn?.nonStriker || '' });
+    setBowlerId(inn?.overInProgress ? inn.overs[inn.overs.length - 1].bowler : chosen?.bowlerId || '');
     setExtra(null);
     setWicket(null);
     setSending(null);
   }, [game]);
+
+  /** Fans see each choice at once. Sent one after another, so the last choice is the one that stays. */
+  const queue = useRef(Promise.resolve());
+  const choose = (change) => {
+    const next = { ...ends, bowlerId, ...change };
+    setEnds({ striker: next.striker, nonStriker: next.nonStriker });
+    setBowlerId(next.bowlerId);
+    const body = { after: game.lastSeq, strikerId: next.striker, nonStrikerId: next.nonStriker, bowlerId: next.bowlerId };
+    queue.current = queue.current.then(() => api(`/matches/${match.id}/lineup`, { method: 'POST', body })).catch((err) => {
+      // Overtaken by the ball itself: nothing is wrong, fans already have it.
+      if (err.code !== 'OUT_OF_DATE') notify(err.message, 'bad');
+    });
+  };
 
   const nameOf = (id) => [...batting.players, ...bowling.players].find((p) => p.id === id)?.name;
   const ready = ends.striker && ends.nonStriker && ends.striker !== ends.nonStriker && bowlerId;
@@ -76,10 +91,10 @@ export function ScoringPad({ match, game, online, notify }) {
   const chooser = (end, label) => (
     <div>
       <label htmlFor={end}>{label}</label>
-      {inn?.[end] && ends[end]
+      {inn && ends[end] && [inn.striker, inn.nonStriker].includes(ends[end])
         ? <p className="fixed" id={end}>{nameOf(ends[end])}</p>
         : (
-          <select id={end} value={ends[end]} disabled={locked} onChange={(e) => setEnds({ ...ends, [end]: e.target.value })}>
+          <select id={end} value={ends[end]} disabled={locked} onChange={(e) => choose({ [end]: e.target.value })}>
             <option value="">Choose batter</option>
             {waiting.map((p) => <option key={p.id} value={p.id} disabled={Object.values(ends).includes(p.id) && ends[end] !== p.id}>{p.name}</option>)}
           </select>
@@ -98,7 +113,7 @@ export function ScoringPad({ match, game, online, notify }) {
           {inn?.overInProgress
             ? <p className="fixed" id="bowler">{nameOf(bowlerId)}</p>
             : (
-              <select id="bowler" value={bowlerId} disabled={locked} onChange={(e) => setBowlerId(e.target.value)}>
+              <select id="bowler" value={bowlerId} disabled={locked} onChange={(e) => choose({ bowlerId: e.target.value })}>
                 <option value="">Choose bowler</option>
                 {bowlers.map((p) => {
                   const spell = inn?.bowling.find((b) => b.id === p.id);
@@ -107,7 +122,7 @@ export function ScoringPad({ match, game, online, notify }) {
               </select>
             )}
         </div>
-        <button type="button" className="button ghost" disabled={locked || !ends.striker || !ends.nonStriker} onClick={() => setEnds({ striker: ends.nonStriker, nonStriker: ends.striker })}>Swap ends</button>
+        <button type="button" className="button ghost" disabled={locked || !ends.striker || !ends.nonStriker} onClick={() => choose({ striker: ends.nonStriker, nonStriker: ends.striker })}>Swap ends</button>
       </div>
 
       <div className="extras" role="group" aria-label="Kind of ball">
