@@ -3,17 +3,15 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { previewLineUp } from '@krikbuzz/shared';
 import { AdminOnly } from '../components/AdminOnly.jsx';
 import { Scoreboard } from '../components/Scoreboard.jsx';
-import { Scorecard } from '../components/Scorecard.jsx';
 import { QuestionDesk } from '../components/QuestionDesk.jsx';
 import { ScoringPad, UndoLast } from '../components/ScoringPad.jsx';
-import { Squads } from '../components/Squads.jsx';
 import { Panel, Tabs } from '../components/Tabs.jsx';
 import { api } from '../lib/api.js';
 import { useTitle } from '../lib/hooks.js';
 import { useMatch } from '../lib/useMatch.js';
 import { useQuestions } from '../lib/useQuestions.js';
 
-const SECTIONS = [{ id: 'live', label: 'Scoring' }, { id: 'predict', label: 'Predictions' }, { id: 'card', label: 'Scorecard' }];
+const SECTIONS = [{ id: 'live', label: 'Scoring' }, { id: 'predict', label: 'Predictions' }];
 
 export function OperatePage() {
   const { id } = useParams();
@@ -90,33 +88,29 @@ function Operate({ id }) {
             {!match.abandoned && <UndoLast last={game.lastBall} disabled={!online || busy} onUndo={() => act('/undo', { seq: game.lastSeq })} />}
           </section>
         )}
+        <div className="actions manage">
+          {match.status === 'upcoming' && <Link className="button ghost" to={`/operate/${id}/edit`}>Edit teams and details</Link>}
+          {match.status === 'live' && <button type="button" className="button ghost" onClick={() => setConfirming('end')}>End without a result</button>}
+          <button type="button" className="button ghost" onClick={() => setConfirming('delete')}>Delete match</button>
+        </div>
+        {confirming && (
+          <div className="confirm" role="alertdialog" aria-label={confirming === 'end' ? 'End match' : 'Delete match'}>
+            <p>{confirming === 'end'
+              ? 'End this match with no result? You cannot score it again afterwards.'
+              : `Delete ${match.title}, with its score, predictions and chat? This cannot be undone.`}
+            </p>
+            <div className="actions">
+              {confirming === 'end'
+                ? <button type="button" className="button danger" disabled={busy} onClick={() => act('/end')}>End match</button>
+                : <button type="button" className="button danger" disabled={busy} onClick={async () => { if (await act('', undefined, 'DELETE')) navigate('/', { replace: true }); }}>Delete match</button>}
+              <button type="button" className="button ghost" autoFocus onClick={() => setConfirming(null)}>Keep it</button>
+            </div>
+          </div>
+        )}
       </Panel>
       <Panel id="predict" active={section === 'predict'}>
         <QuestionDesk match={match} game={game} questions={asked.questions} online={online} notify={notify} />
       </Panel>
-      <Panel id="card" active={section === 'card'}>
-        {view.innings.length ? <Scorecard game={view} /> : <Squads teams={match.teams} />}
-      </Panel>
-      <div className="actions manage">
-        <Link className="button ghost" to={`/match/${id}`}>See what fans see</Link>
-        {match.status === 'upcoming' && <Link className="button ghost" to={`/operate/${id}/edit`}>Edit teams and details</Link>}
-        {match.status === 'live' && <button type="button" className="button ghost" onClick={() => setConfirming('end')}>End without a result</button>}
-        <button type="button" className="button ghost" onClick={() => setConfirming('delete')}>Delete match</button>
-      </div>
-      {confirming && (
-        <div className="confirm" role="alertdialog" aria-label={confirming === 'end' ? 'End match' : 'Delete match'}>
-          <p>{confirming === 'end'
-            ? 'End this match with no result? You cannot score it again afterwards.'
-            : `Delete ${match.title}, with its score, predictions and chat? This cannot be undone.`}
-          </p>
-          <div className="actions">
-            {confirming === 'end'
-              ? <button type="button" className="button danger" disabled={busy} onClick={() => act('/end')}>End match</button>
-              : <button type="button" className="button danger" disabled={busy} onClick={async () => { if (await act('', undefined, 'DELETE')) navigate('/', { replace: true }); }}>Delete match</button>}
-            <button type="button" className="button ghost" autoFocus onClick={() => setConfirming(null)}>Keep it</button>
-          </div>
-        </div>
-      )}
       <div className="toast-area" role="status" aria-live="polite">
         {toast && <p key={toast.at} className={`toast ${toast.tone}`}>{toast.text}</p>}
       </div>

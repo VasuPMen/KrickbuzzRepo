@@ -45,7 +45,7 @@ export function HomePage() {
       )}
       <ul>{matches?.map((m) => (
         <li key={m.id}>
-          <MatchCard match={m} />
+          <MatchCard match={m} to={operator ? `/operate/${m.id}` : `/match/${m.id}`} />
           {operator && <Link className="operate-link" to={`/operate/${m.id}`}>{m.status === 'completed' ? 'Manage match' : 'Score this match'}</Link>}
         </li>
       ))}</ul>
@@ -53,13 +53,13 @@ export function HomePage() {
   );
 }
 
-function MatchCard({ match: m }) {
+function MatchCard({ match: m, to }) {
   const scoreFor = (teamId) => m.innings.find((i) => i.battingTeam === teamId);
   let line = m.venue;
   if (m.result) line = m.result;
   else if (m.score?.target) line = `${m.teams.find((t) => t.id === m.score.battingTeam).name} need ${m.score.runsNeeded} from ${m.score.ballsLeft} balls`;
   return (
-    <Link to={`/match/${m.id}`} className={`match-card ${m.status}`}>
+    <Link to={to} className={`match-card ${m.status}`}>
       <span className="state">{STATUS[m.status]}{m.status === 'live' && m.viewers > 0 && ` · ${m.viewers.toLocaleString('en-IN')} watching`}</span>
       {m.teams.map((t) => {
         const s = scoreFor(t.id);

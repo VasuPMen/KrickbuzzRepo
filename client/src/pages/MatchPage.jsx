@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, Navigate, useParams } from 'react-router-dom';
 import { currentInnings, formatOvers, previewLineUp } from '@krikbuzz/shared';
 import { AdminPanel } from '../components/AdminPanel.jsx';
 import { Ask } from '../components/Ask.jsx';
@@ -130,6 +130,9 @@ function MatchCentre({ id }) {
     );
   }
 
+  // This page is for fans. An operator works on the match instead.
+  if (user?.role === 'admin' && match.manual) return <Navigate to={`/operate/${id}`} replace />;
+
   const online = connection === 'live';
   const showing = (panel) => (wide ? panel === main || panel === side : panel === tab);
   const withBadge = (tabs) => tabs.map((t) => (t.id === 'chat' && unread ? { ...t, badge: 'New messages' } : t));
@@ -149,7 +152,6 @@ function MatchCentre({ id }) {
           </p>
         )}
         {!match.manual && <p className="banner">This is a simulated demo match with made-up teams.</p>}
-        {user?.role === 'admin' && match.manual && <p className="operator-link"><Link className="button" to={`/operate/${id}`}>Score this match</Link></p>}
         {user?.role === 'admin' && !match.manual && <AdminPanel matchId={id} status={match.status} onChanged={setStatusOverride} notify={notify} />}
         {wide && <Tabs label="Match" tabs={MAIN} active={main} onChange={setMain} />}
         <Panel id="live" active={showing('live')}><Feed balls={balls} game={game} summaries={summaries} status={match.status} /></Panel>
