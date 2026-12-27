@@ -9,7 +9,7 @@
 | **How it works, and why** | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | **Stack** | React, Node (Express), MongoDB, Socket.IO and plain WebSocket, optional Redis. Groq, Gemini and NVIDIA for the AI. JavaScript throughout |
 
-**Contents:** [Try it](#try-it-in-3-minutes) · [What is built](#what-is-built) · [How it works](#how-it-works) · [Results](#results-on-the-live-site) · [Security](#security) · [Run it](#run-it) · [Settings](#settings) · [Using it](#using-it) · [API](#api) · [Tests](#tests) · [Deploy](#deploy) · [Project layout](#project-layout) · [Known limits](#known-limits)
+**Contents:** [Try it](#try-it-in-3-minutes) · [Test logins](#test-logins) · [Feature status](#feature-status) · [How it works](#how-it-works) · [Results](#results-on-the-live-site) · [Security](#security) · [Run it](#run-it) · [Settings](#settings) · [Using it](#using-it) · [API](#api) · [Tests](#tests) · [Deploy](#deploy) · [Project layout](#project-layout) · [AI usage log](#ai-usage-log) · [Known limits](#known-limits)
 
 ## Try it in 3 minutes
 
@@ -21,7 +21,20 @@
 
 No account is needed for the first three.
 
-## What is built
+## Test logins
+
+| Role | How to log in |
+| --- | --- |
+| **Fan** | [Sign up](https://krikbuzz-live-ywd3.onrender.com/signup) with any email and a password of at least 8 characters. There is no email to confirm, so it takes a few seconds. |
+| **Admin** | [Log in](https://krikbuzz-live-ywd3.onrender.com/login) with email `judge-admin@example.com` and password `Q_10v4MLjClcDanm`. This account is for judging: it can create, score and delete matches. |
+
+On your own computer, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env`, and that admin account is created at startup.
+
+The finished matches on the home page are samples, scored ball by ball with the app's own rules. They are not real results.
+
+## Feature status
+
+Everything in the brief is built and live, except that the live site runs one instance, so G1 is tested but not in use there.
 
 | | Requirement | How it is met | Where |
 | --- | --- | --- | --- |
@@ -263,6 +276,36 @@ server/test/, client/test/ the tests
 scripts/load-test.js     50 fans on a running server
 ARCHITECTURE.md          the design, and the reasons for it
 ```
+
+## AI usage log
+
+### AI used to build it
+
+The project was written with **Claude Code (Claude Opus 5.6)**, an AI coding assistant. A person decided what to build, tried each version and reported what was wrong; the assistant wrote the code, tests and documents. Every commit it helped with carries a `Co-Authored-By: Claude` line.
+
+| When | What the AI was used for | How it was checked |
+| --- | --- | --- |
+| 26 Dec, 15:14 to 15:36 | First version: cricket rules, API, sockets, client, tests | Unit, contract, two-instance and 50-client tests |
+| 26 Dec, 15:58 to 17:04 | Deploying, and fitting the free plans | Contract and load tests against the live link |
+| 26 Dec, 17:25 to 20:09 | Matches created and scored by an operator; prediction questions; upcoming matches | Automated tests, and use in a browser |
+| 26 Dec, 20:37 to 23:34 | Redesign, voice questions, a stronger chat filter | Layout checks from small phone to large PC |
+| 26 Dec, 23:56 to 27 Dec, 00:57 | Login security, retired hurt, faster handover between servers | Attack tests on login; timed handovers |
+| 27 Dec, 01:08 to 14:16 | NVIDIA as a backup, stricter commentary checks, documents | Real model output read line by line against the ball data |
+
+Mistakes this caught in the AI's own commentary, such as invented shots and a score given to the wrong team, became rules in `server/src/ai/` with tests.
+
+### AI used inside the app
+
+| Feature | Models, in the order tried | If none answers |
+| --- | --- | --- |
+| Commentary, demo match | Gemini, NVIDIA Nemotron | A built-in line, already on screen |
+| Commentary, operator matches | Groq, Gemini, NVIDIA Nemotron | A built-in line, already on screen |
+| Ask the match | Groq, Gemini, NVIDIA Nemotron | Common questions are answered from the scorecard |
+| Chat moderation | Groq, Gemini, NVIDIA Nemotron | The local filter, which always runs first |
+| Innings summary | The same providers | A summary built from the scorecard |
+| Voice questions | The browser, or Whisper on Groq | The question can be typed |
+
+The AI never supplies a number: see [how invented stats are stopped](ARCHITECTURE.md#how-do-you-stop-the-ai-from-inventing-stats).
 
 ## Known limits
 

@@ -6,6 +6,8 @@ Three questions this design answers, if you are short of time:
 - [How do you stop the AI from inventing stats?](#how-do-you-stop-the-ai-from-inventing-stats)
 - [What breaks first at 100,000 fans?](#what-breaks-first-at-100000-fans)
 
+Also here: the [diagram](#the-whole-system), the [data model](#data-model) and the [trade-offs](#trade-offs).
+
 ## The whole system
 
 ```mermaid
@@ -154,7 +156,7 @@ Blocked messages get a 422 and still count towards the limit of 5 in 10 seconds,
 
 Questions an operator adds follow the same rules. Those about an over are scored from the stored balls, never from anything typed. An undo puts them back to waiting.
 
-## What is stored
+## Data model
 
 | Collection | What it holds | What the index guarantees |
 | --- | --- | --- |
@@ -204,7 +206,19 @@ In this order. The figures are estimates: the largest test so far is 50 fans.
 
 The database is not on this list for the live feed: it takes a few small writes per ball, whatever the size of the audience.
 
-## Choices we would make differently for a real launch
+## Trade-offs
+
+| We chose | Instead of | What we gain | What it costs |
+| --- | --- | --- | --- |
+| Working the score out from stored balls | Saving a running score | Undo, replay and every screen always agree | A match must be read back when a server first loads it |
+| Storing a ball before publishing it | Publishing first | No fan sees a ball that cannot be replayed | Each ball waits for one database write |
+| A built-in line at once, replaced by the AI's | Waiting for the AI | No empty or late commentary | A line can change a moment after it appears |
+| Refusing AI lines that fail a check | Showing everything the AI writes | Fewer invented details | Some good lines are lost, and fewer balls get an AI line |
+| MongoDB leases to pick the bowling server | A separate coordinator | Nothing extra to run | After a crash the match waits about 3 seconds |
+| One Node process for API, sockets and simulator | Separate services | Simple to run and free to host | A deploy pauses the demo for 2 to 3 seconds |
+| Free AI tiers | A paid plan | No cost | Built-in lines when a daily limit runs out |
+
+### What we would change for a real launch
 
 - **Hosting:** the free plan runs one small instance that sleeps, and each deploy pauses the demo for a few seconds. A launch needs at least two instances that never sleep.
 - **AI:** free tiers cannot word every ball of a match that never ends. A paid tier with a spending limit removes most fallbacks.
