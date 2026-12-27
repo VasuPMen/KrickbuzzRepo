@@ -1,22 +1,25 @@
 # Krikbuzz Live
 
-A live cricket match centre with AI. Every ball reaches every fan in well under a second, a fan who loses network catches up without missing one, and the match page has AI commentary, predictions with a leaderboard, fan chat and "Ask the match".
+**A live cricket match centre with AI.** Score a ball, and every fan sees it in well under a second. A fan who loses network gets every ball they missed, in order. Around the score there is AI commentary, predictions with a leaderboard, fan chat, and "Ask the match".
 
-**Live site:** https://krikbuzz-live-ywd3.onrender.com
-**Always-live demo match:** https://krikbuzz-live-ywd3.onrender.com/match/demo
-**How it works, and why:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+| | |
+| --- | --- |
+| **Live site** | https://krikbuzz-live-ywd3.onrender.com |
+| **Always-live demo match** | https://krikbuzz-live-ywd3.onrender.com/match/demo |
+| **How it works, and why** | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| **Stack** | React, Node (Express), MongoDB, Socket.IO and plain WebSocket, optional Redis. Groq, Gemini and NVIDIA for the AI. JavaScript throughout |
 
-**Stack:** React, Node (Express), MongoDB, Socket.IO and plain WebSocket, optional Redis, Groq and Gemini for the AI. JavaScript throughout.
+**Contents:** [Try it](#try-it-in-3-minutes) · [What is built](#what-is-built) · [How it works](#how-it-works) · [Results](#results-on-the-live-site) · [Security](#security) · [Run it](#run-it) · [Settings](#settings) · [Using it](#using-it) · [API](#api) · [Tests](#tests) · [Deploy](#deploy) · [Project layout](#project-layout) · [Known limits](#known-limits)
 
-- [What is built](#what-is-built)
-- [Run it](#run-it)
-- [Settings](#settings)
-- [Using it](#using-it)
-- [API](#api)
-- [Tests](#tests)
-- [Deploy](#deploy)
-- [Project layout](#project-layout)
-- [Known limits](#known-limits)
+## Try it in 3 minutes
+
+1. Open the [demo match](https://krikbuzz-live-ywd3.onrender.com/match/demo). A new ball arrives every 2 seconds, with commentary.
+2. Turn your network off for a few seconds, then on again. The balls you missed appear in order, and the match carries on.
+3. In **Ask**, try "Who is the top scorer?", then "Who will win the IPL next year?". The first is answered from the scorecard; the second is refused.
+4. Sign up, then predict the runs in the next over. It locks when that over starts, and the leaderboard moves when it ends.
+5. In **Chat**, send a normal message, then a rude one. The rude one is blocked.
+
+No account is needed for the first three.
 
 ## What is built
 
@@ -34,6 +37,43 @@ A live cricket match centre with AI. Every ball reaches every fan in well under 
 | Bonus | Wicket alerts | Web push notifications | `server/src/services/push.js` |
 | Bonus | Offline scorecard | Installable PWA that reopens the last scorecard without a network | `client/sw/sw.js`, `client/src/lib/useMatch.js` |
 | Bonus | Voice "Ask the match" | Spoken questions and spoken answers | `client/src/components/Ask.jsx`, `server/src/ai/transcribe.js` |
+
+## How it works
+
+**One ball, from start to finish**
+
+1. An operator taps a button, or the simulator bowls. The server works out the ball and gives it the next sequence number, `seq`.
+2. The ball is saved in MongoDB.
+3. It is sent to every connected fan, over Socket.IO or a plain WebSocket.
+4. Then, off to the side: commentary, prediction points, wicket alerts and the innings summary. None of these can delay the next ball.
+
+**How does a reconnecting fan get missed balls?** The client sends the last `seq` it has. The server sends every ball after that, in order, and adds the fan to the live feed in the same step, so nothing is lost or repeated.
+
+**What stops the AI from inventing stats?** Code works out the facts from the stored balls, and the model sees only those. Every number and name it writes is then checked against them. Text that fails is replaced by a sentence written by code, and a question the data cannot answer is refused.
+
+**What breaks first at 100,000 fans?** The connections on one server. The answer is more servers behind a load balancer, with Redis carrying each ball between them, which the code already supports.
+
+The full answers, with diagrams, are in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Results on the live site
+
+50 clients on the live link, a fifth of them dropping and reconnecting, measured from one laptop on a steady connection on 26 December 2026, over five runs:
+
+| Check | Result |
+| --- | --- |
+| Balls missed | 0 |
+| Balls out of order | 0 |
+| First fan to last fan, at worst | 13 to 126 ms, depending on the run |
+
+Run it yourself with the command under [Tests](#tests). On a connection that drops packets, the times are longer.
+
+## Security
+
+- **Passwords** are stored as argon2id hashes, never as text.
+- **The website keeps its login in an HttpOnly cookie**, which page scripts cannot read, and requests from other sites are refused. API clients use a Bearer token.
+- **Roles are checked on the server** against the database, on every request that needs one. Sign-up always creates a fan.
+- **Logging out ends the login on the server too**, and password guessing is limited by address and by account.
+- **A strict Content Security Policy** limits which scripts can run. Keys live in environment variables, never in the code.
 
 ## Run it
 
@@ -59,7 +99,7 @@ Copy `.env.example` to `.env`. Locally everything is optional.
 | `JWT_SECRET` | Signs logins. Required in production. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Creates the admin account at startup. Changing the password here changes it at the next start and logs that account out everywhere. |
 | `GROQ_API_KEY`, `GEMINI_API_KEY` | Turn on the AI. Set both if you can: fans' questions and moderation try Groq first, and the demo's commentary uses Gemini. Groq also turns recorded voice questions into text. |
-| `OPENROUTER_API_KEY`, or `LLM_BASE_URL` with `LLM_API_KEY` and `LLM_MODEL` | More AI providers. The second form takes any OpenAI-compatible service. |
+| `OPENROUTER_API_KEY`, or `LLM_BASE_URL` with `LLM_API_KEY` and `LLM_MODEL` | More AI providers. The second form takes any OpenAI-compatible service; the live site uses NVIDIA there, as the backup when Groq and Gemini run out. |
 | `REDIS_URL` | Needed only to run more than one instance. |
 
 `.env.example` lists the rest.
@@ -91,7 +131,7 @@ All bodies are JSON. Send `Authorization: Bearer <token>` where a login is neede
 
 `over` counts from 0, like the 12 in "12.3", and matches the `over` field on each ball. The interface shows it as "Over 13".
 
-### Try it
+### Examples
 
 ```bash
 URL=https://krikbuzz-live-ywd3.onrender.com
@@ -158,7 +198,7 @@ Every message is JSON with a `type`. A client that wants only the score can igno
 | --- | --- |
 | `ball` | A delivery, with an increasing integer `seq` |
 | `ready` | The replay is finished and you are live |
-| `commentary` | The line for an earlier ball, by `seq` |
+| `commentary` | The line for an earlier ball, by `seq`. An AI line may follow a built-in one and replaces it |
 | `over_scored`, `question` | Predictions were scored, or a question changed |
 | `chat`, `viewers`, `summary` | A message, the number watching, an innings summary |
 | `undo`, `lineup` | The operator took back a ball, or chose the next players |
@@ -173,7 +213,7 @@ npm run test:contract    # the contract over real HTTP and WebSocket, and two in
 npm run test:load        # 50 fans on a running server, a fifth of them reconnecting
 ```
 
-There are 474 tests. They include 300 random matches whose batting, bowling and extras must add up to the same total, and two servers where the one bowling is killed in the middle of a match.
+There are 480 tests. They include 300 random matches whose batting, bowling and extras must add up to the same total, and two servers where the one bowling is killed in the middle of a match.
 
 Point them at a deployment:
 
@@ -182,7 +222,7 @@ TARGET_URL=https://your-app npm run test:contract -- contract.test.js
 npm run test:load -- --url https://your-app --clients 50 --seconds 40
 ```
 
-A local load test, with the server and all 50 clients on one machine:
+The load test prints a report like this one, from a run with the server and all 50 clients on one machine:
 
 ```
 balls seen:          10 (seq 380 to 389)
@@ -219,8 +259,9 @@ client/src/
   pages/, components/    the screens
   lib/                   live connection, saved scorecard, voice, notifications
 client/sw/sw.js          the service worker: offline use and notifications
-server/test/, client/test/, scripts/load-test.js
-docs/ARCHITECTURE.md
+server/test/, client/test/ the tests
+scripts/load-test.js     50 fans on a running server
+ARCHITECTURE.md          the design, and the reasons for it
 ```
 
 ## Known limits

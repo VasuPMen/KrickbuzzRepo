@@ -20,7 +20,7 @@ flowchart LR
   end
   db[("MongoDB")]
   redis["Redis pub/sub<br/>only with several instances"]
-  llm["Groq, Gemini"]
+  llm["Groq, Gemini, NVIDIA"]
   web -- "Socket.IO" --> hub
   web -- "REST" --> api
   ws -- "/ws" --> hub
@@ -124,13 +124,13 @@ flowchart TD
 - **Real players are the harder case.** A model may remember a famous player's career. That memory cannot reach a fan, because a remembered number is not in the cited facts. The demo match avoids the problem: its players are fictional.
 - **The question is treated as untrusted.** The model is told to read it only as a question, and the check above applies whatever it says.
 
-Commentary goes through the same check, with only that ball's data as its facts. Milestones such as a fifty or a hat-trick are detected by code, and a line that claims one that did not happen is thrown away. Summaries are checked sentence by sentence.
+Commentary goes through the same check, with only that ball's data as its facts. Milestones such as a fifty or a hat-trick are detected by code, and a line that claims one that did not happen is thrown away. So is a line that gives the score to the wrong team, or describes what the data does not hold, such as the kind of delivery or where the ball went. Summaries are checked sentence by sentence.
 
 **What the check does not catch:** a sentence that uses cited names and numbers but swaps them round. Answers cite few facts, which makes this unlikely, not impossible.
 
 ## Keeping the AI off the critical path
 
-- **Commentary runs in a queue beside the live feed.** Balls that arrive while a request is in flight share the next one, up to 12 at a time. A slow or rate-limited model means later commentary, not a slower match.
+- **Commentary runs in a queue beside the live feed.** Balls that arrive while a request is in flight share the next one, up to 12 at a time. A ball gets a built-in line within half a second, and the AI's line replaces it if a good one arrives, so a slow or rate-limited model never leaves a gap.
 - **Commentary uses the AI only while someone is watching.** The demo makes at most one request every 10 seconds; an operator's match has its own queue with no spacing.
 - **Models are shared out.** A waiting fan (a question, or a chat message to check) gets the fastest one first. That first model is never used for commentary while another is available.
 - **A model that reports its limit is skipped** until it recovers.
