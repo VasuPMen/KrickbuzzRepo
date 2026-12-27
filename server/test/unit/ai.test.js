@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { currentInnings } from '@krikbuzz/shared';
 import { askMatch, matchQuestion, REFUSAL } from '../../src/ai/ask.js';
-import { ballFacts, builtInLine, CommentaryQueue } from '../../src/ai/commentary.js';
+import { ballFacts, builtInLine, CommentaryQueue, sidesOf } from '../../src/ai/commentary.js';
 import { battersOf, bowlersOf, buildFacts } from '../../src/ai/facts.js';
 import { findUngrounded, numbersIn } from '../../src/ai/guard.js';
 import { Llm, providersFromEnv } from '../../src/ai/llm.js';
@@ -135,6 +135,20 @@ describe('commentary', () => {
     ]) expect([text, await passes(text)]).toEqual([text, false]);
     expect(await passes(`${name} takes a single to start the over.`, { ...base, label: '4.1' })).toBe(true);
     expect(await passes(`A single for ${name} to end the over.`, { ...base, moments: [{ kind: 'over', text: 'End of the over: a quiet one.' }] })).toBe(true);
+  });
+
+  it('knows who is batting, and refuses a score given to the other side', async () => {
+    const teams = [{ id: 'A', name: 'Mumbai Mavericks' }, { id: 'B', name: 'Chennai Cyclones' }];
+    const base = { ...balls.find((b) => b.runs === 1 && !b.extraType && !b.wicket), battingTeam: 'B', bowlingTeam: 'A', score: { runs: 7, wickets: 1 }, label: '1.3', moments: [] };
+    const ball = { ...base, sides: sidesOf(teams, base) };
+    expect(ballFacts(ball)).toContain('score now Chennai Cyclones 7/1');
+    const passes = async (text, b = ball) => (await new CommentaryQueue({ llm: { available: true, json: async () => ({ lines: [{ seq: b.seq, text }] }) } }).ask([b])).size === 1;
+    expect(await passes('They scamper one. Mumbai 7/1.')).toBe(false);
+    expect(await passes('They scamper one. Chennai 7/1.')).toBe(true);
+    // The other side may be named when the ball data does, but still not given the score.
+    const chase = { ...ball, moments: [{ kind: 'chase', text: 'Mumbai Mavericks made 160.' }] };
+    expect(await passes('They scamper one, chasing the 160 Mumbai made.', chase)).toBe(true);
+    expect(await passes('They scamper one, Mumbai Mavericks move to 7 for 1.', chase)).toBe(false);
   });
 
   it('keeps good AI lines and replaces invented ones', async () => {

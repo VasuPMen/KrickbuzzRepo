@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { createAfterBall } from './afterBall.js';
-import { CommentaryQueue } from './ai/commentary.js';
-import { DEMO_MATCH } from './engine/teams.js';
+import { CommentaryQueue, sidesOf } from './ai/commentary.js';
+import { DEMO_MATCH, teamsOf } from './engine/teams.js';
 import { Llm } from './ai/llm.js';
 import { Transcriber } from './ai/transcribe.js';
 import { createApp } from './app.js';
@@ -97,7 +97,8 @@ export async function startServer({ port = config.port, llm = new Llm(), transcr
       await settleLeftovers(matchId);
       await settleQuestions(matchId);
       const silent = await Ball.find({ matchId, seq: { $lte: lastSeq }, commentary: null }).sort({ seq: -1 }).limit(100).lean();
-      for (const ball of silent.reverse()) commentary.push(ball);
+      const teams = silent.length ? teamsOf(await Match.findById(matchId).lean()) : [];
+      for (const ball of silent.reverse()) commentary.push({ ...ball, sides: sidesOf(teams, ball) });
     } catch (err) {
       console.error('[take-over]', err.message);
     }

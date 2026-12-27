@@ -4,6 +4,12 @@ const EXTRA_NAMES = { wide: 'wide', noball: 'no-ball', bye: 'bye', legbye: 'leg-
 
 const bigMoments = (ball) => (ball.moments || []).filter((m) => m.big).slice(0, 2);
 
+/** The names of the sides on a ball, for `ball.sides`: the model must know who is batting. */
+export const sidesOf = (teams, ball) => {
+  const name = (id) => teams.find((t) => t.id === id)?.name;
+  return { batting: name(ball.battingTeam), bowling: name(ball.bowlingTeam) };
+};
+
 /** What the model is told about a ball: what happened, and what it meant, as worked out by code. */
 export function ballFacts(ball) {
   const outcome = ball.wicket
@@ -19,7 +25,7 @@ export function ballFacts(ball) {
     `bowler ${ball.bowler.name}, batter ${ball.striker.name}`,
     outcome,
     ball.freeHit && 'free hit',
-    `score now ${ball.score.runs}/${ball.score.wickets}`,
+    `score now ${ball.sides?.batting ? `${ball.sides.batting} ` : ''}${ball.score.runs}/${ball.score.wickets}`,
     ...bigMoments(ball).map((m) => `KEY MOMENT: ${m.text}`),
     ...(ball.moments || []).filter((m) => !bigMoments(ball).includes(m)).map((m) => `background: ${m.text}`),
     (ball.moments || []).some((m) => m.kind === 'onhat' || m.kind === 'hat') && 'a hat-trick is 3 in 3',
@@ -74,6 +80,15 @@ const contradicts = (text, { runs, extraType }) => (extraType !== 'noball' && /\
 const STATE = /\b(off the mark|open(s|ed|ing)? (his |her |their |the )?account|(at|before|into|after) the (break|interval)|(end|close|finish|start) (of|to) the innings|(final|last) (ball|over|delivery)|new (batter|batsman|man)|settl(es?|ed|ing) in)\b/gi;
 const OVER_STARTS = /\b((starts?|begins?|opens?|to start|to begin|to open) (the|a new|this|his|her|their) over|first ball of the over)\b/i;
 const OVER_ENDS = /\b((ends?|ending|closes?|closing|finish(es|ing)?|completes?|completing|to end|to close) (the|this|that|his|her|their) over|(end|close) of the over)\b/i;
+/** A line that gives the score to the side in the field. */
+function wrongSide(text, { sides, score }) {
+  if (!sides?.batting || !sides.bowling) return false;
+  const words = (name) => name.toLowerCase().match(/[\p{L}\p{M}\d]+/gu) || [];
+  const theirs = words(sides.bowling).filter((w) => w.length > 1 && !words(sides.batting).includes(w));
+  const total = new RegExp(`(?<!\\d)${score.runs} ?(/|-|for) ?${score.wickets}(?!\\d)`, 'i');
+  return text.split(/(?<=[.!?;])\s+/).some((part) => total.test(part) && words(part).some((w) => theirs.includes(w)));
+}
+
 function misreadsMatch(text, ball) {
   const facts = ballFacts(ball).toLowerCase();
   return [...text.matchAll(STATE)].some(([phrase]) => !facts.includes(phrase.toLowerCase()))
@@ -133,6 +148,7 @@ Rules:
 - The batter hits the ball and scores the runs. The bowler only bowls it, and takes the wicket unless it is a run out. Never say the bowler hit a FOUR or SIX.
 - A FOUR runs away to the rope along the ground; only a SIX goes over it. Do not say who is on strike next.
 - Never use he, she, his or her for a player: use the name.
+- The score belongs to the team named beside it, which is the one batting. Never give it to the other team.
 - Use only what the ball data says. Do not mention any other number, player, record, crowd size, speed or shot distance.
 - You cannot see the ball. Never say what kind of delivery it was (full toss, yorker, short, full), which shot was played (drive, pull, flick, sweep) or where it went (mid-wicket, long-on, cover, off side).
 - Write numbers exactly as given, as digits.
@@ -232,6 +248,7 @@ export class CommentaryQueue {
   async ask(balls) {
     const good = new Map();
     const names = balls.flatMap((b) => [
+      ...Object.values(b.sides || {}).filter(Boolean),
       ...[b.striker, b.nonStriker, b.bowler, b.wicket?.playerOut].filter(Boolean).map((p) => p.name),
       ...(b.moments || []).filter((m) => m.kind === 'retired' || m.kind === 'change').map((m) => m.who),
     ]);
@@ -245,7 +262,7 @@ export class CommentaryQueue {
     for (const line of Array.isArray(reply?.lines) ? reply.lines : []) {
       const ball = balls.find((b) => b.seq === Number(line?.seq));
       const text = cleanLine(line?.text, 300)?.replace(/^key moment[^:]{0,12}: */i, '');
-      if (!ball || !text || guessesGender(text) || claimsTooMuch(text, ball.moments) || contradicts(text, ball) || misreadsMatch(text, ball)) continue;
+      if (!ball || !text || guessesGender(text) || claimsTooMuch(text, ball.moments) || contradicts(text, ball) || misreadsMatch(text, ball) || wrongSide(text, ball)) continue;
       if (!findUngrounded(text, ballFacts(ball), names)) good.set(ball.seq, withMoments(text, ball));
     }
     return good;

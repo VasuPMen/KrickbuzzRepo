@@ -1,4 +1,5 @@
 import { currentInnings } from '@krikbuzz/shared';
+import { sidesOf } from './ai/commentary.js';
 import { summariseInnings } from './ai/summary.js';
 import { Ball, InningsSummary } from './models.js';
 import { ballStore } from './services/ballStore.js';
@@ -19,7 +20,7 @@ export function createAfterBall({ bus, llm, commentary, historyBalls = 0, useLlm
    */
   return ({ matchId, ball, state, again = false }) => {
     let scored = Promise.resolve();
-    if (!again) commentary.push({ ...ball, matchId });
+    if (!again) commentary.push({ ...ball, matchId, sides: sidesOf(state.teams, ball) });
 
     if (ball.wicket && !again) {
       const team = state.teams.find((t) => t.id === ball.battingTeam);
